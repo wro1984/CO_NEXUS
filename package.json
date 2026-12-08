@@ -1,0 +1,7 @@
+{
+  "name": "co-nexus",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/nexus.test.js tests/cripto.test.js tests/versao.test.js tests/modo_mapi.test.js"
+  }
+}
