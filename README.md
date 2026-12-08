@@ -8,7 +8,14 @@ Tabulador operacional (Nexus) no celular, aberto pelo **HUB** dos apps.
   - tabela de cada dia da semana anterior (até 8 semanas);
   - curva acumulada hora a hora (hoje × média × dias anteriores);
   - tendência dos últimos 60 dias.
-- **Magic**: situação do uso do Magic nos cadastros de hoje, total e por hora.
+- **Magic**: Magic Utilizado × Não Utilizou Magic nos cadastros de hoje, total e por hora.
+
+## Versões
+
+| Versão | O que mudou |
+|---|---|
+| 1.0.0 | Primeira versão: Visão geral, Solução (com o comparativo) e Magic |
+| 1.1.0 | Visão geral com Volume operacional e Total tabulado num bloco só (sem o card Total, que repete as Tabulações), Centro de Operações e TEL com contorno colorido e %; Magic sem "Em Enriquecimento"; Voltar do comparativo volta na hora |
 
 ## Como funciona
 
