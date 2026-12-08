@@ -10,7 +10,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.0.0';
+  const APP_VERSION = '1.1.0';
   const CHAVE_AUTO = 'co-nexus-auto';            // intervalo escolhido neste aparelho (segundos; 0 = manual)
   const CHAVE_GRUPO = 'co-nexus-grupo';          // produto aberto na área Solução
   const HUB_URL = new URL('/', location.href).href;
@@ -121,7 +121,7 @@
   // ---------- peças ----------
   const sec = (titulo, corpo, sub) => `<section class="sec">${titulo ? `<h3>${esc(titulo)}</h3>` : ''}${sub ? `<p class="sub">${esc(sub)}</p>` : ''}${corpo}</section>`;
   const indisp = () => '<p class="vazio">Indisponível agora: a consulta deste card falhou no MAPI. Os outros seguem normais.</p>';
-  const kpi = (nome, valor, legenda, destaque) => `<div class="k${destaque ? ' destaque' : ''}"><span>${esc(nome)}</span><b>${esc(valor)}</b>${legenda ? `<small>${esc(legenda)}</small>` : ''}</div>`;
+  const kpi = (nome, valor, legenda, destaque, cor) => `<div class="k${destaque ? ' destaque' : ''}${cor ? ' cor' : ''}"${cor ? ` style="--c:var(${cor})"` : ''}><span>${esc(nome)}</span><b>${esc(valor)}</b>${legenda ? `<small>${esc(legenda)}</small>` : ''}</div>`;
 
   function barras(lista, total) {
     if (!lista || !lista.length) return '<p class="vazio">Nada hoje até agora.</p>';
@@ -179,11 +179,13 @@
   function telaGeral(d) {
     const g = d.geral || {}, e = d.erros || {}, v = g.volume, t = g.total, p = g.pons;
     const out = [faixas(d)];
-    out.push(sec('Volume operacional', v ? `<div class="kpis k3">${kpi('Tabulações', n(v.brutas), 'com observação ou produto', true)}${kpi('Atendimentos únicos', n(v.unicos), 'PON distintos')}`
+    // Volume operacional e total tabulado num bloco só: o "Total" do Grafana é o mesmo número das tabulações, então sai.
+    const pctDe = (x) => (t && t.tabulacoes ? `${n(Math.round(100 * x / t.tabulacoes))}% das tabulações` : '');
+    const parteV = v ? `<div class="kpis k3">${kpi('Tabulações', n(v.brutas), 'com observação ou produto', true)}${kpi('Atendimentos únicos', n(v.unicos), 'PON distintos')}`
       + `${kpi('Repetidos', n(v.repetidos), 'tabulações a mais')}${kpi('Reprocessamento', v.pct_reprocessamento == null ? '—' : n(v.pct_reprocessamento) + '%', 'repetidos ÷ tabulações')}`
-      + `${kpi('Quedas de ligação', n(v.quedas))}</div>` : indisp()));
-    out.push(sec('Total tabulado', t ? `<div class="kpis k4">${kpi('Total', n(t.tabulacoes), 'tabulações de hoje', true)}${kpi('Centro de Operações', n(t.co))}${kpi('TEL', n(t.tel))}`
-      + `${kpi('Média por PON', t.media_por_pon == null ? '—' : n(t.media_por_pon), n(t.atendimentos) + ' atendimentos')}</div>` : indisp()));
+      + `${kpi('Quedas de ligação', n(v.quedas))}${t ? kpi('Média por PON', t.media_por_pon == null ? '—' : n(t.media_por_pon), 'tabulações por atendimento') : ''}</div>` : indisp();
+    const parteT = t ? `<hr class="div"><div class="kpis">${kpi('Centro de Operações', n(t.co), pctDe(t.co), false, '--s1')}${kpi('TEL', n(t.tel), pctDe(t.tel), false, '--s3')}</div>` : '';
+    out.push(sec('Volume operacional', parteV + parteT));
     out.push(sec('Atenção', (p || t) ? `<div class="kpis k4">${kpi('MAX 3', p ? n(p.max3) : '—', 'PON com status 3+ hoje')}${kpi('MAX 3 agora', p ? n(p.max3_agora) : '—', 'em aberto')}`
       + `${kpi('Cliente Anatel', p ? n(p.anatel) : '—', 'PON hoje')}${kpi('Chamado aberto', t ? n(t.aberto_chamado) : '—')}</div>` : indisp()));
     const somaTipo = g.tipo ? g.tipo.reduce((a, x) => a + x[1], 0) : 0;
@@ -263,17 +265,19 @@
   }
 
   // ---------- Magic ----------
-  const COR_MAGIC = { 'Magic Utilizado': '--s1', 'Não Utilizou Magic': '--s3', 'Em Enriquecimento': '--s2' };
+  // "Em Enriquecimento" fica de fora da tela (vem no pacote, mas não aparece nem entra no total).
+  const COR_MAGIC = { 'Magic Utilizado': '--s1', 'Não Utilizou Magic': '--s3' };
   function telaMagic(d) {
     const m = d.magic || {};
     if (!m.horas) return faixas(d) + sec('Magic', indisp());
-    const total = (m.volume || []).reduce((a, x) => a + x[1], 0);
+    const volume = (m.volume || []).filter(([s]) => COR_MAGIC[s]);
+    const total = volume.reduce((a, x) => a + x[1], 0);
     const series = Object.keys(COR_MAGIC).map(s => ({ k: s, nome: s, cor: COR_MAGIC[s], valores: (m.series[s] || []) }));
     const graf = linhas('magic', m.horas, series, {
       h: 160, passo: 3, aria: 'Situação do Magic por hora de hoje', dica: 'Toque no gráfico para ver cada hora.',
       leitura: (i, vis) => `<b>${esc(m.horas[i])}</b> · ` + vis.map(s => `${esc(s.nome)} ${esc(n(s.valores[i]))}`).join(' · ')
     });
-    const vol = `<div class="barras">${(m.volume || []).map(([s, v]) => `<div class="barra"><span>${esc(s)}</span><span class="tr"><i style="width:${(100 * v / Math.max(1, ...m.volume.map(x => x[1]))).toFixed(1)}%;background:var(${COR_MAGIC[s] || '--s1'})"></i></span><b>${esc(n(v))}<small>${esc(Math.round(100 * v / Math.max(1, total)))}%</small></b></div>`).join('')}</div>`;
+    const vol = `<div class="barras">${volume.map(([s, v]) => `<div class="barra"><span>${esc(s)}</span><span class="tr"><i style="width:${(100 * v / Math.max(1, ...volume.map(x => x[1]))).toFixed(1)}%;background:var(${COR_MAGIC[s]})"></i></span><b>${esc(n(v))}<small>${esc(Math.round(100 * v / Math.max(1, total)))}%</small></b></div>`).join('')}</div>`;
     return faixas(d) + sec('Volume por situação', vol, `${n(total)} cadastros de hoje`) + sec('Por hora', graf, 'Cadastros de hoje pela hora de inserção.');
   }
 
@@ -290,9 +294,10 @@
     const d = dados;
     $('areas').hidden = false; $('auto').hidden = MODO_MAPI;
     $('areas').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.area === area)));
-    const t = (d.geral && d.geral.total) || null;
+    const vg = (d.geral && d.geral.volume) || null, tg = (d.geral && d.geral.total) || null;
+    const nTab = vg ? vg.brutas : tg ? tg.tabulacoes : null; // o mesmo número do card Tabulações
     $('sub').innerHTML = `<span class="nw"><span class="vivo" aria-hidden="true"></span> hoje até ${esc((d.periodo && d.periodo.ate) || horaDe(d.coletado_em))}</span>`
-      + (t ? `<span class="nw">${esc(n(t.tabulacoes))} tabulações</span>` : '');
+      + (nTab != null ? `<span class="nw">${esc(n(nTab))} tabulações</span>` : '');
     let html;
     if (item && area === 'solucao') html = telaItem(d, item);
     else if (area === 'solucao') html = telaSolucao(d);
@@ -311,8 +316,8 @@
   function fecharItem(doHistorico) {
     if (!item) return;
     item = null;
-    if (!doHistorico && history.state && history.state.nx) { try { history.back(); return; } catch (e) { /* segue */ } }
-    desenhar();
+    desenhar(); // desenha já: o popstate do history.back() abaixo chega com o item fechado e não redesenha
+    if (!doHistorico && history.state && history.state.nx) { try { history.back(); } catch (e) { /* sem histórico: já voltou */ } }
   }
 
   function selecionar(svg, clientX) {
