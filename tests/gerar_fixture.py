@@ -13,6 +13,8 @@ import sys
 from datetime import datetime, timedelta
 
 sys.path.insert(0, os.environ["MAPI_DIR"])
+# Indevido e Locais nascem desligados no MAPI; a fixture liga os dois para testar as telas deles
+os.environ.update({"NEXUS_APP_INDEVIDO": "1", "NEXUS_APP_LOCAIS": "1"})
 import hub  # noqa: E402
 import nexus_app  # noqa: E402
 
