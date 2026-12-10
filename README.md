@@ -3,11 +3,13 @@
 Tabulador operacional (Nexus) no celular, aberto pelo **HUB** dos apps.
 
 - **Visão geral**: volume operacional, total tabulado por rede, tipo de tabulação, CRM e pontos de atenção (MAX 3, Anatel, chamado aberto), com os mesmos números dos cards do painel.
-- **Solução**: solução aplicada por produto (Banda Larga, IPTV, Voz), um PON por produto. Toque numa solução para ver o **comparativo**:
+- **Solução**: solução aplicada por produto (Banda Larga, IPTV, Voz), um PON por produto, com o resumo **devido × indevido** e a escolha
+  **Tudo | Só indevido**. A **data** abre um calendário (só os dias com dados) para ver um dia fechado. Toque numa solução para ver o **comparativo**:
   - hoje até agora × média dos mesmos dias da semana até o mesmo horário e no dia inteiro;
   - tabela de cada dia da semana anterior (até 8 semanas);
   - curva acumulada hora a hora (hoje × média × dias anteriores);
   - tendência dos últimos 60 dias.
+- **Locais**: concentração por OLT, cidade/UF e UF hoje, ordenada pelo dia ou pela última hora, com o % de repetidos.
 - **Magic**: Magic Utilizado × Não Utilizou Magic nos cadastros de hoje, total e por hora.
 
 ## Versões
@@ -16,6 +18,7 @@ Tabulador operacional (Nexus) no celular, aberto pelo **HUB** dos apps.
 |---|---|
 | 1.0.0 | Primeira versão: Visão geral, Solução (com o comparativo) e Magic |
 | 1.1.0 | Visão geral com Volume operacional e Total tabulado num bloco só (sem o card Total, que repete as Tabulações), Centro de Operações e TEL com contorno colorido e %; Magic sem "Em Enriquecimento"; Voltar do comparativo volta na hora |
+| 1.2.0 | Pesquisa por data na Solução (calendário com os dias disponíveis); devido × indevido (quadro e modo "Só indevido"); aba Locais (OLT, cidade, UF; hoje e última hora); "Visão geral" vira "Geral" |
 
 ## Como funciona
 
