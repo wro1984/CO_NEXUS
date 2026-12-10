@@ -7,6 +7,7 @@
  *   itensDoDia(), comparativoDia(), totaisDoDia(): a tela Solução num dia fechado (pesquisa por data), × os mesmos dias da semana
  *                  anteriores a ele no dia inteiro; diasDisponiveis() e mesCalendario(): o calendário (só os dias que existem);
  *   modoIndevido(): os mesmos dados contando só os indevidos; devidoIndevido(), devidoIndevidoDia(): o resumo devido × indevido;
+ *   listaIndevido(), indevidoItem(): a área Indevido (cada solução: indevidos, % da solução, média dos mesmos dias, caminhos e Magic);
  *   locais(): concentração por OLT, cidade e UF (hoje, com a última hora);
  *   multi(), indiceDoToque(), topoEscala(): geometria dos gráficos de linha.
  * Chave de um item: "<produto>|<solução>" (ex.: "bl|Abertura TA"); "<produto>|*" = todas as soluções do produto.
@@ -196,6 +197,57 @@
   }
 
   // o mesmo num dia fechado (dia inteiro × os mesmos dias da semana anteriores a ele)
+  // ---------- área Indevido ----------
+  // uma solução (ou o total "g|*") vista pelo indevido: quantos dos atendimentos com ela caíram num caminho da árvore marcado como indevido.
+  // iso = null: hoje até agora × os mesmos dias da semana até o mesmo horário; iso = dia fechado: dia inteiro × os mesmos dias anteriores.
+  // motivos (defeito → problema) e Magic só existem para hoje (campo "indevido" do pacote).
+  function indevidoItem(dados, k, iso) {
+    const sep = k.indexOf('|'), g = k.slice(0, sep), sol = k.slice(sep + 1);
+    const h = dados && dados.hist;
+    const ti = h && h.itens ? h.itens[k] : null, ii = h && h.itens_ind ? h.itens_ind[k] : null;
+    let n = 0, ni = 0, ds = [], campo = 'ate';
+    const pos = {};
+    ((h && h.dias) || []).forEach((d, i) => { pos[d] = i; });
+    if (iso) {
+      const i = iso in pos ? pos[iso] : -1;
+      if (i < 0) return null;
+      n = ti ? ti.dia[i] || 0 : 0; ni = ii ? ii.dia[i] || 0 : 0; campo = 'dia';
+      const ws = diaSemana(iso);
+      for (let j = i - 1; j >= 0 && ds.length < 8; j--) if (diaSemana(h.dias[j]) === ws) ds.push(h.dias[j]);
+    } else {
+      const gr = ((dados && dados.solucao && dados.solucao.grupos) || []).find(x => x.id === g);
+      if (!gr) return null;
+      if (sol === TOTAL) { n = gr.total || 0; ni = gr.indevido || 0; }
+      else { const it = (gr.itens || []).find(x => x[0] === sol); n = it ? it[1] : 0; ni = it ? it[2] || 0 : 0; }
+      ds = ((h && h.semana && h.semana.dias) || []).filter(d => d in pos);
+    }
+    const st = ds.reduce((a, d) => a + (ti ? ti[campo][pos[d]] || 0 : 0), 0);
+    const si = ds.reduce((a, d) => a + (ii ? ii[campo][pos[d]] || 0 : 0), 0);
+    const p = pct(ni, n), m = ds.length && st ? pct(si, st) : null;
+    const det = !iso && sol !== TOTAL ? ((dados.indevido || {})[g] || []).find(x => x[0] === sol) : null;
+    return { k, grupo: g, nome: sol, n, ni, pct: p, media_pct: m, semanas: ds.length, media_ni: ds.length ? si / ds.length : null,
+      dif_pp: p == null || m == null ? null : p - m,
+      motivos: det ? det[2].map(([defeito, problema, q]) => ({ defeito, problema, n: q })) : null,
+      magic: det ? { usou: det[3][0], nao: det[3][1], enriq: det[3][2] } : null };
+  }
+  // a lista da área Indevido: as soluções do produto com indevido (hoje ou no dia), das que mais têm indevido para as que menos
+  function listaIndevido(dados, g, iso) {
+    const h = dados && dados.hist;
+    let sols = [];
+    if (iso) {
+      const i = h && h.dias ? h.dias.indexOf(iso) : -1;
+      if (i < 0) return null;
+      sols = Object.keys((h && h.itens_ind) || {}).filter(kk => kk.startsWith(g + '|') && kk !== chave(g, TOTAL) && (h.itens_ind[kk].dia[i] || 0) > 0)
+        .map(kk => kk.slice(g.length + 1));
+    } else {
+      const gr = ((dados && dados.solucao && dados.solucao.grupos) || []).find(x => x.id === g);
+      if (!gr) return null;
+      sols = (gr.itens || []).filter(x => (x[2] || 0) > 0).map(x => x[0]);
+    }
+    const itens = sols.map(s => indevidoItem(dados, chave(g, s), iso)).filter(Boolean)
+      .sort((a, b) => b.ni - a.ni || a.nome.localeCompare(b.nome));
+    return { total: indevidoItem(dados, chave(g, TOTAL), iso), itens };
+  }
   function devidoIndevidoDia(dados, g, iso) {
     const h = dados && dados.hist;
     const i = h && h.dias ? h.dias.indexOf(iso) : -1;
@@ -255,7 +307,7 @@
   }
 
   const api = { DIAS, DIAS_PL, MESES, TOTAL, diaSemana, ddmm, chave, media, variacao, comparativo, acumulado, curvas, tendencia, itensDoGrupo,
-    diasDisponiveis, comparativoDia, itensDoDia, totaisDoDia, mesCalendario, modoIndevido, devidoIndevido, devidoIndevidoDia, locais,
+    diasDisponiveis, comparativoDia, itensDoDia, totaisDoDia, mesCalendario, modoIndevido, devidoIndevido, devidoIndevidoDia, indevidoItem, listaIndevido, locais,
     topoEscala, multi, indiceDoToque };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.NXLogica = api;
 })(typeof self !== 'undefined' ? self : globalThis);

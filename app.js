@@ -4,16 +4,16 @@
  * abre com cripto.js -> desenha. Confere de novo no intervalo que a pessoa escolher (padrão 5 min) e ao voltar para o app. Nada
  * aberto é guardado no aparelho: só o dados.json cifrado. Os números vêm PRONTOS do MAPI (nexus_app.py): este app só apresenta.
  *
- * Três áreas: Visão geral (volume, total por grupo, tipo de atendimento, CRM, rede, MAX 3, Anatel, chamado aberto), Solução (por produto,
- * cada solução com a variação contra os mesmos dias da semana; tocar abre o comparativo) e Magic (por hora e volume por situação).
+ * Áreas: Visão geral (volume, total por grupo, tipo de atendimento, CRM, rede, MAX 3, Anatel, chamado aberto), Solução (por produto,
+ * cada solução com a variação contra os mesmos dias da semana; tocar abre o comparativo), Indevido (devido × indevido por produto e as
+ * soluções indevidas; tocar abre o pop-up "por que é indevido"), Locais (OLT, cidade, UF) e Magic (por hora e volume por situação).
  */
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.2.0';
+  const APP_VERSION = '1.3.0';
   const CHAVE_AUTO = 'co-nexus-auto';            // intervalo escolhido neste aparelho (segundos; 0 = manual)
   const CHAVE_GRUPO = 'co-nexus-grupo';          // produto aberto na área Solução
-  const CHAVE_MODO = 'co-nexus-modo';            // Solução: 'tudo' ou só os 'ind'evidos
   const CHAVE_LOCAL = 'co-nexus-local';          // Locais: olt | cidade | estado
   const HUB_URL = new URL('/', location.href).href;
   // aberto dentro do "HUB de Apps" do MAPI (?mapi): sem login do HUB, sem baixar o dados.json, sem service worker; os dados vêm do MAPI por mensagem
@@ -40,9 +40,9 @@
   let area = 'geral', grupo = ler(CHAVE_GRUPO) || 'bl', item = null, ultimoCarregar = 0;
   // pesquisa por data na Solução: dataSel = dia fechado escolhido (null = hoje); cal = mês aberto no calendário (null = fechado)
   let dataSel = null, cal = null;
-  let modo = ler(CHAVE_MODO) === 'ind' ? 'ind' : 'tudo';
+  let pop = null;                                // pop-up da área Indevido: { tipo: 'sobre' } ou { tipo: 'sol', k } (null = fechado)
   let localDim = ['olt', 'cidade', 'estado'].includes(ler(CHAVE_LOCAL)) ? ler(CHAVE_LOCAL) : 'olt', localOrdem = 'dia';
-  const rotTotal = () => (modo === 'ind' ? 'Todos os indevidos' : 'Todas as soluções');
+  const rotTotal = () => 'Todas as soluções';
   const ESTADO = { curva: { sel: null, off: {} }, tend: { sel: null, off: {} }, magic: { sel: null, off: {} } };
 
   // ---------- dados ----------
@@ -206,15 +206,7 @@
   function nomeSemana(d) { const ds = L.diaSemana(d.referencia); return ds == null ? 'mesmos dias' : L.DIAS_PL[ds]; }
 
   // botão da data (abre o calendário) e, num dia fechado, o atalho de volta para hoje
-  // Tudo × só os indevidos (o pacote antigo, sem o campo indevido, não mostra a escolha)
-  function barraModo() {
-    const gs = (dados && dados.solucao && dados.solucao.grupos) || [];
-    if (!gs.length || gs[0].indevido === undefined) return '';
-    return `<div class="modo" role="group" aria-label="Contar">${[['tudo', 'Tudo'], ['ind', 'Só indevido']].map(([k, r]) =>
-      `<button type="button" data-modo="${k}" aria-pressed="${modo === k}">${r}</button>`).join('')}</div>`;
-  }
-
-  // resumo devido × indevido do produto (dados originais, não o modo); hoje até agora ou o dia fechado escolhido
+  // resumo devido × indevido do produto; hoje até agora ou o dia fechado escolhido
   function blocoDI() {
     const d = dados;
     if (!d || !d.solucao || !d.solucao.grupos || d.solucao.grupos[0].indevido === undefined) return '';
@@ -231,17 +223,19 @@
     const pp = r.dif_pp == null ? '' : ` <span class="var ${r.dif_pp >= 0.5 ? 'sobe' : r.dif_pp <= -0.5 ? 'desce' : 'igual'}">${r.dif_pp >= 0.5 ? '▲ +' : r.dif_pp <= -0.5 ? '▼ ' : '● '}${esc(n(Math.round(r.dif_pp * 10) / 10))} p.p.</span>`;
     const txt = r.media_pct == null ? `<p class="vazio">Indevido: <b>${esc(n(Math.round(r.pct)))}%</b> dos atendimentos.</p>`
       : `<p class="vazio">Indevido: <b>${esc(n(Math.round(r.pct * 10) / 10))}%</b> · média das ${esc(r.semanas)} ${esc(sem)} ${dataSel ? 'anteriores' : ''} ${esc(quando)}: ${esc(n(Math.round(r.media_pct * 10) / 10))}%${pp}</p>`;
-    return sec(`Devido × indevido · ${gr.nome}${dataSel ? ' · ' + L.ddmm(dataSel) : ''}`, barra + leg + txt, 'Classificação da árvore do tabulador, na tabulação que vale (um PON por produto).');
+    return sec(`Devido × indevido · ${gr.nome}${dataSel ? ' · ' + L.ddmm(dataSel) : ''}`, barra + leg + txt
+      + `<button type="button" class="info-bt" data-pop="sobre" aria-haspopup="dialog"><span aria-hidden="true">i</span>O que é devido e indevido?</button>`,
+      'Classificação da árvore do tabulador, na tabulação que vale (um PON por produto).');
   }
 
   function barraData(d) {
-    if (!d.hist || !(d.hist.dias || []).length) return barraModo();
+    if (!d.hist || !(d.hist.dias || []).length) return '';
     const iso = dataSel || d.referencia, ds = L.diaSemana(iso);
     const rot = dataSel ? `${L.DIAS[ds] || ''} ${L.ddmm(iso)} · dia inteiro` : `Hoje · ${L.DIAS[ds] || ''} ${L.ddmm(iso)}`;
     return `<div class="data-bar"><button type="button" class="data-bt" data-cal="1" aria-haspopup="dialog" aria-label="Escolher a data. Agora: ${esc(rot)}">`
       + `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>`
       + `<span>${esc(rot)}</span><svg class="seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>`
-      + (dataSel ? `<button type="button" class="data-hoje" data-hoje="1">Voltar para hoje</button>` : '') + '</div>' + barraModo();
+      + (dataSel ? `<button type="button" class="data-hoje" data-hoje="1">Voltar para hoje</button>` : '') + '</div>';
   }
 
   // calendário (diálogo no estilo do app): só os dias com dados ficam habilitados
@@ -287,8 +281,8 @@
         <span class="tr">${total ? '' : `<i style="width:${(100 * i.n / max).toFixed(1)}%"></i>`}</span>
         <span class="cmp">${nSem ? `${chipVar(i.variacao, i.media_dia)} vs ${esc(sem)}` : ''}</span></button>`;
     const total = G && Object.assign({ k: L.chave(grupo, L.TOTAL), nome: `${rotTotal()} · ${G.nome}`, n: G.total }, G.totalCmp);
-    return chips + blocoDI() + sec(`${modo === 'ind' ? 'Indevido' : 'Solução aplicada'} · ${G ? G.nome : ''} · ${L.ddmm(iso)}`, G && G.itens.length ? `<div class="its">${linha(total, true)}${G.itens.map(i => linha(i, false)).join('')}</div>`
-      : `<p class="vazio">${modo === 'ind' ? 'Nenhum indevido' : 'Nenhum atendimento'} deste produto neste dia.</p>`, (modo === 'ind' ? 'Só os classificados como indevido. ' : '') + sub);
+    return chips + sec(`Solução aplicada · ${G ? G.nome : ''} · ${L.ddmm(iso)}`, G && G.itens.length ? `<div class="its">${linha(total, true)}${G.itens.map(i => linha(i, false)).join('')}</div>`
+      : '<p class="vazio">Nenhum atendimento deste produto neste dia.</p>', sub);
   }
 
   function telaSolucao(d) {
@@ -310,8 +304,8 @@
         <span class="cmp">${temHist ? `${chipVar(i.variacao, i.media_ate)} vs ${esc(sem)}` : ''}</span></button>`;
     const total = Object.assign({ k: L.chave(grupo, L.TOTAL), nome: `${rotTotal()} · ${G.nome}`, n: G.total }, G.totalCmp);
     total.variacao = L.variacao(G.total, total.media_ate);
-    return faixas(d) + barraData(d) + chips + blocoDI() + sec(`${modo === 'ind' ? 'Indevido' : 'Solução aplicada'} · ${G.nome}`, G.itens.length ? `<div class="its">${linha(total, true)}${G.itens.map(i => linha(i, false)).join('')}</div>`
-      : `<p class="vazio">${modo === 'ind' ? 'Nenhum indevido' : 'Nenhum atendimento'} deste produto hoje até agora.</p>`, (modo === 'ind' ? 'Só os classificados como indevido. ' : '') + sub);
+    return faixas(d) + barraData(d) + chips + sec(`Solução aplicada · ${G.nome}`, G.itens.length ? `<div class="its">${linha(total, true)}${G.itens.map(i => linha(i, false)).join('')}</div>`
+      : '<p class="vazio">Nenhum atendimento deste produto hoje até agora.</p>', sub);
   }
 
   // comparativo de um item num dia fechado (dia inteiro × mesmos dias da semana anteriores, e a tendência com o dia marcado)
@@ -322,7 +316,7 @@
     const c = L.comparativoDia(d.hist, k, iso);
     const ds = L.diaSemana(iso), sem = L.DIAS_PL[ds], dia = `${L.DIAS[ds]} ${L.ddmm(iso)}`;
     const topo = `<button type="button" class="volta" data-voltar="1">‹ Voltar</button>${faixas(d)}`
-      + sec('', `<div class="det-t"><h2>${esc(nome)}</h2><div class="meta">${esc(gr.nome)}${modo === 'ind' ? ' · só indevidos' : ''} · um PON por produto · ${esc(dia)} (dia inteiro)</div></div>
+      + sec('', `<div class="det-t"><h2>${esc(nome)}</h2><div class="meta">${esc(gr.nome)} · um PON por produto · ${esc(dia)} (dia inteiro)</div></div>
         <div class="kpis k3">${kpi(dia[0].toUpperCase() + dia.slice(1), n(c.total), 'dia inteiro', true)}${kpi(`Média das ${sem} anteriores`, c.media_dia == null ? '—' : n(Math.round(c.media_dia * 10) / 10), c.semanas.length ? `${c.semanas.length} semana(s)` : 'sem histórico')}`
         + `${kpi('Variação', c.variacao == null ? '—' : `${c.variacao > 0 ? '+' : ''}${n(Math.round(c.variacao))}%`, 'sobre a média')}</div>
         ${c.media_dia != null ? `<p class="vazio">Neste dia ficou ${chipVar(c.variacao, c.media_dia)} em relação à média das ${esc(sem)} anteriores.</p>` : ''}`);
@@ -352,7 +346,7 @@
     const hojeN = sol === L.TOTAL ? gr.total : ((gr.itens || []).find(x => x[0] === sol) || [0, 0])[1];
     const sem = nomeSemana(d), dsHoje = L.diaSemana(d.referencia);
     const topo = `<button type="button" class="volta" data-voltar="1">‹ Voltar</button>${faixas(d)}`
-      + sec('', `<div class="det-t"><h2>${esc(nome)}</h2><div class="meta">${esc(gr.nome)}${modo === 'ind' ? ' · só indevidos' : ''} · um PON por produto · hoje até ${esc(ate)}</div></div>
+      + sec('', `<div class="det-t"><h2>${esc(nome)}</h2><div class="meta">${esc(gr.nome)} · um PON por produto · hoje até ${esc(ate)}</div></div>
         <div class="kpis k3">${kpi('Hoje até ' + ate, n(hojeN), '', true)}${kpi(`Média das ${sem} até ${ate}`, c.media_ate == null ? '—' : n(Math.round(c.media_ate * 10) / 10), c.semanas.length ? `${c.semanas.length} semana(s)` : 'sem histórico')}`
         + `${kpi(`Média das ${sem} no dia`, c.media_dia == null ? '—' : n(Math.round(c.media_dia * 10) / 10), c.media_ate == null ? '' : 'dia inteiro')}</div>
         ${c.media_ate != null ? `<p class="vazio">Hoje está ${chipVar(L.variacao(hojeN, c.media_ate), c.media_ate)} em relação à média das ${esc(sem)} no mesmo horário.</p>` : ''}`);
@@ -386,6 +380,80 @@
     return topo + sec(`Hoje × ${sem} anteriores`, tabela, `Até o mesmo horário (${ate}) e no dia inteiro.`)
       + sec('Curva do dia (acumulada)', curva, `Hoje sobre as ${sem} anteriores, hora a hora.`)
       + sec(`Tendência · ${td.dias.length} dias`, tend, 'Total de cada dia inteiro.');
+  }
+
+  // ---------- Indevido (separado da Solução) ----------
+  const pp = v => `${v >= 0.5 ? '▲ +' : v <= -0.5 ? '▼ ' : '● '}${n(Math.round(v * 10) / 10)} p.p.`;
+  const clsPP = v => (v >= 0.5 ? 'sobe' : v <= -0.5 ? 'desce' : 'igual');
+  const pc = v => (v == null ? '—' : `${n(Math.round(v * 10) / 10)}%`);
+
+  function telaIndevido(d) {
+    const s = d.solucao || {};
+    if (!s.grupos || !s.grupos.length) return faixas(d) + sec('Devido × indevido', indisp());
+    if (s.grupos[0].indevido === undefined) return faixas(d) + sec('Devido × indevido', '<p class="vazio">O MAPI ainda não manda o devido × indevido (atualize o MAPI).</p>');
+    if (dataSel && !(d.hist && (d.hist.dias || []).includes(dataSel))) dataSel = null;
+    if (!s.grupos.some(x => x.id === grupo)) grupo = s.grupos[0].id;
+    const tots = s.grupos.map(x => {
+      const t = L.indevidoItem(d, L.chave(x.id, L.TOTAL), dataSel);
+      return { id: x.id, nome: x.nome, ni: t ? t.ni : 0 };
+    });
+    const chips = `<div class="chips-f" role="group" aria-label="Produto">${tots.map(x => `<button type="button" data-grupo="${esc(x.id)}" aria-pressed="${x.id === grupo}">${esc(x.nome)}<b>${esc(n(x.ni))}</b></button>`).join('')}</div>`;
+    const r = L.listaIndevido(d, grupo, dataSel);
+    const gr = s.grupos.find(x => x.id === grupo);
+    const ds = L.diaSemana(dataSel || d.referencia), sem = L.DIAS_PL[ds];
+    let corpo;
+    if (!r || !r.itens.length) corpo = `<p class="vazio">Nenhum indevido deste produto ${dataSel ? 'neste dia' : 'hoje até agora'}.</p>`;
+    else {
+      const max = Math.max(1, ...r.itens.map(i => i.ni));
+      corpo = `<div class="its">${r.itens.map(i => `<button type="button" class="it" data-pop="${esc(i.k)}" aria-haspopup="dialog">
+        <span class="nm">${esc(i.nome)}</span><b class="n">${esc(n(i.ni))}</b>
+        <span class="tr"><i style="width:${(100 * i.ni / max).toFixed(1)}%;background:var(--s3)"></i></span>
+        <span class="cmp">${esc(pc(i.pct))} da solução${i.dif_pp == null ? '' : ` · <span class="var ${clsPP(i.dif_pp)}">${esc(pp(i.dif_pp))}</span>`}</span></button>`).join('')}</div>`;
+    }
+    const sub = `Toque numa solução para ver por que ela é indevida. Ao lado: quanto da solução foi indevido${r && r.total && r.total.semanas ? ` e a diferença para a média das ${r.total.semanas} ${sem} ${dataSel ? 'anteriores' : 'até ' + (d.periodo ? d.periodo.ate : '')}` : ''}.`;
+    return faixas(d) + barraData(d) + chips + blocoDI() + sec(`Soluções indevidas · ${gr ? gr.nome : ''}${dataSel ? ' · ' + L.ddmm(dataSel) : ''}`, corpo, sub);
+  }
+
+  function telaPop(d) {
+    if (!pop) return '';
+    const fechar = '<button type="button" class="pop-x" data-pop-fechar="1" aria-label="Fechar">×</button>';
+    const casca = (tit, corpo) => `<div class="pop-fundo" data-pop-fechar="1"><div class="pop" role="dialog" aria-modal="true" aria-labelledby="popTit">
+      <div class="pop-topo"><h2 id="popTit">${tit}</h2>${fechar}</div><div class="pop-corpo">${corpo}</div>
+      <div class="cal-acoes"><button type="button" class="cal-bt" data-pop-fechar="1">Entendi</button></div></div></div>`;
+    const nota = '<p class="pop-nota">Fonte: a árvore do tabulador do Nexus (o tipo de cada caminho), na tabulação que vale: um PON por produto, a de maior status. A apuração oficial do Devido/Indevido da Comunicação (Power BI) vem de outra base e separa “Uso Magic” e “Processos Campo”; os números podem não bater com ela.</p>';
+    if (pop.tipo === 'sobre') {
+      return casca('Devido × indevido', `<dl class="pop-def">
+        <dt><i class="pt" style="background:var(--s2)"></i>Devido</dt><dd>O caso precisava do C.O.: o caminho tabulado na árvore (defeito → problema → solução) está marcado como devido.</dd>
+        <dt><i class="pt" style="background:var(--s3)"></i>Indevido</dt><dd>O acionamento podia ter sido evitado: o caminho tabulado está marcado como indevido, por exemplo porque o técnico resolveria em campo ou no Magic, ou o caso não era para o C.O.</dd>
+        <dt><i class="pt" style="background:var(--cinza)"></i>Sem classificação</dt><dd>O caminho tabulado ainda não tem tipo na árvore.</dd></dl>
+        <p class="pop-p">A mesma solução pode aparecer em caminhos devidos e indevidos; por isso cada solução mostra quanto dela foi indevido.</p>
+        <p class="pop-p">Hoje compara com os mesmos dias da semana até o mesmo horário; um dia escolhido no calendário compara o dia inteiro com os mesmos dias anteriores a ele.</p>${nota}`);
+    }
+    const it = L.indevidoItem(d, pop.k, dataSel);
+    if (!it) { pop = null; return ''; }
+    const gr = ((d.solucao && d.solucao.grupos) || []).find(x => x.id === it.grupo) || { nome: it.grupo };
+    const quando = dataSel ? `${L.DIAS[L.diaSemana(dataSel)]} ${L.ddmm(dataSel)} (dia inteiro)` : `hoje até ${d.periodo ? d.periodo.ate : ''}`;
+    const sem = L.DIAS_PL[L.diaSemana(dataSel || d.referencia)];
+    let h = `<p class="pop-meta">${esc(gr.nome)} · ${esc(quando)}</p>
+      <div class="pop-pq"><b>Por que é indevido?</b> Nestes ${esc(n(it.ni))} atendimentos que terminaram em <b>${esc(it.nome)}</b>, o operador tabulou um caminho da árvore (defeito → problema → solução) que está marcado como <b>indevido</b>: o acionamento do C.O. podia ter sido evitado.</div>
+      <div class="kpis k3">${kpi('Indevidos', n(it.ni), `de ${n(it.n)} com esta solução`, true)}${kpi('Da solução', pc(it.pct), 'foi indevido')}`
+      + `${kpi(`Média das ${sem}`, pc(it.media_pct), it.semanas ? (it.dif_pp == null ? '' : `${pp(it.dif_pp)} ${dataSel ? 'neste dia' : 'hoje'}`) : 'sem histórico')}</div>`;
+    if (it.motivos && it.motivos.length) {
+      const max = Math.max(1, ...it.motivos.map(m => m.n));
+      h += `<h3 class="pop-h">Caminhos tabulados (defeito → problema)</h3><div class="its">${it.motivos.map(m => `<div class="it fixo">
+        <span class="nm">${esc(m.defeito)} <span class="seta-c" aria-label="então">→</span> ${esc(m.problema)}</span><b class="n">${esc(n(m.n))}</b>
+        <span class="tr"><i style="width:${(100 * m.n / max).toFixed(1)}%;background:var(--s3)"></i></span><span class="cmp">${esc(pc(m.n * 100 / Math.max(1, it.ni)))}</span></div>`).join('')}</div>`;
+    } else if (dataSel) h += '<p class="pop-p">Os caminhos tabulados e o Magic aparecem só para hoje.</p>';
+    if (it.magic) {
+      const mg = [['Usou o Magic', it.magic.usou, '--s1'], ['Não usou o Magic', it.magic.nao, '--s5'], ['Em enriquecimento', it.magic.enriq, '--cinza']].filter(x => x[1] > 0);
+      const tm = mg.reduce((a, x) => a + x[1], 0);
+      if (tm) {
+        h += `<h3 class="pop-h">Magic nestes indevidos</h3><div class="pilha" role="img" aria-label="${esc(mg.map(x => `${x[0]} ${x[1]}`).join(', '))}">${mg.map(x => `<i style="flex:${x[1]};background:var(${x[2]})"></i>`).join('')}</div>
+          <div class="leg">${mg.map(x => `<span class="l"><i class="pt" style="background:var(${x[2]})"></i>${esc(x[0])} <b>${esc(n(x[1]))}</b>&nbsp;${esc(n(Math.round(x[1] * 100 / tm)))}%</span>`).join('')}</div>`
+          + (it.magic.nao ? `<p class="pop-p">Indevido sem uso do Magic: vale conferir se uma funcionalidade do Magic resolveria antes de acionar o C.O.</p>` : '');
+      }
+    }
+    return casca(esc(it.nome), h + nota);
   }
 
   // ---------- Locais (OLT, cidade, UF) ----------
@@ -451,14 +519,15 @@
     $('sub').innerHTML = `<span class="nw"><span class="vivo" aria-hidden="true"></span> hoje até ${esc((d.periodo && d.periodo.ate) || horaDe(d.coletado_em))}</span>`
       + (nTab != null ? `<span class="nw">${esc(n(nTab))} tabulações</span>` : '');
     let html;
-    const dv = modo === 'ind' ? L.modoIndevido(d) : d;   // Solução no modo "só indevido": as mesmas telas em cima dos indevidos
-    if (item && area === 'solucao') html = dataSel ? telaItemDia(dv, item, dataSel) : telaItem(dv, item);
-    else if (area === 'solucao') html = telaSolucao(dv);
+    if (item && area === 'solucao') html = dataSel ? telaItemDia(d, item, dataSel) : telaItem(d, item);
+    else if (area === 'solucao') html = telaSolucao(d);
+    else if (area === 'indevido') html = telaIndevido(d);
     else if (area === 'locais') html = telaLocais(d);
     else if (area === 'magic') html = telaMagic(d);
     else html = telaGeral(d);
     const y = window.scrollY;
-    $('conteudo').innerHTML = html + (area === 'solucao' ? telaCalendario(d) : '');
+    if (area !== 'indevido') pop = null;
+    $('conteudo').innerHTML = html + (area === 'solucao' || area === 'indevido' ? telaCalendario(d) : '') + (area === 'indevido' ? telaPop(d) : '');
     window.scrollTo(0, y);
     $('rodape').textContent = `v${APP_VERSION}` + (cred && cred.matricula ? ` · entrou pelo HUB (${cred.matricula})` : '');
   }
@@ -475,6 +544,13 @@
     item = null;
     desenhar(); // desenha já: o popstate do history.back() abaixo chega com o item fechado e não redesenha
     if (!doHistorico && history.state && history.state.nx) { try { history.back(); } catch (e) { /* sem histórico: já voltou */ } }
+  }
+
+  let popOrigem = null;   // quem abriu o pop-up (o foco volta para ele ao fechar)
+  function abrirPop(p, origem) { pop = p; popOrigem = origem && origem.dataset ? origem.dataset.pop : null; desenhar(); const b = document.querySelector('.pop-x'); if (b) b.focus(); }
+  function fecharPop() {
+    pop = null; desenhar();
+    const b = popOrigem && document.querySelector(`[data-pop="${CSS.escape(popOrigem)}"]`); if (b) b.focus();
   }
 
   function abrirCal() {
@@ -496,6 +572,12 @@
 
   function aoTocar(ev) {
     const t = ev.target;
+    if (pop) {
+      if (t.closest('[data-pop-fechar]') && (t.classList.contains('pop-fundo') || t.closest('.cal-bt') || t.closest('.pop-x'))) return fecharPop();
+      if (t.closest('.pop')) return;
+    }
+    const pb = t.closest('[data-pop]');
+    if (pb) return abrirPop(pb.dataset.pop === 'sobre' ? { tipo: 'sobre' } : { tipo: 'sol', k: pb.dataset.pop }, pb);
     if (t.closest('[data-cal]')) return abrirCal();
     if (t.closest('[data-hoje]')) { dataSel = null; return desenhar(); }
     if (cal) {
@@ -509,7 +591,6 @@
     const svg = t.closest('svg[data-graf]'); if (svg) return selecionar(svg, ev.clientX);
     const sr = t.closest('[data-serie]');
     if (sr) { const [id, k] = sr.dataset.serie.split(':'); ESTADO[id].off[k] = !ESTADO[id].off[k]; return desenhar(); }
-    const md = t.closest('[data-modo]'); if (md) { modo = md.dataset.modo === 'ind' ? 'ind' : 'tudo'; guardar(CHAVE_MODO, modo); return desenhar(); }
     const dm = t.closest('[data-dim]'); if (dm) { localDim = dm.dataset.dim; guardar(CHAVE_LOCAL, localDim); return desenhar(); }
     const od = t.closest('[data-ordem]'); if (od) { localOrdem = od.dataset.ordem === 'hora' ? 'hora' : 'dia'; return desenhar(); }
     const gb = t.closest('[data-grupo]'); if (gb) { grupo = gb.dataset.grupo; guardar(CHAVE_GRUPO, grupo); return desenhar(); }
@@ -545,7 +626,10 @@
     });
     $('btAtualizar').addEventListener('click', () => { ultimoCarregar = Date.now(); carregar(); });
     window.addEventListener('popstate', () => { if (item) fecharItem(true); });
-    document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && cal) fecharCal(); });
+    document.addEventListener('keydown', ev => {
+      if (ev.key !== 'Escape') return;
+      if (pop) fecharPop(); else if (cal) fecharCal();
+    });
     const sel = $('selAuto');
     sel.value = String(intervaloAuto());
     sel.addEventListener('change', () => { guardar(CHAVE_AUTO, sel.value); reiniciarContagem(); });
