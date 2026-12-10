@@ -10,9 +10,11 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.1.0';
+  const APP_VERSION = '1.2.0';
   const CHAVE_AUTO = 'co-nexus-auto';            // intervalo escolhido neste aparelho (segundos; 0 = manual)
   const CHAVE_GRUPO = 'co-nexus-grupo';          // produto aberto na área Solução
+  const CHAVE_MODO = 'co-nexus-modo';            // Solução: 'tudo' ou só os 'ind'evidos
+  const CHAVE_LOCAL = 'co-nexus-local';          // Locais: olt | cidade | estado
   const HUB_URL = new URL('/', location.href).href;
   // aberto dentro do "HUB de Apps" do MAPI (?mapi): sem login do HUB, sem baixar o dados.json, sem service worker; os dados vêm do MAPI por mensagem
   const MODO_MAPI = window.parent !== window && new URLSearchParams(location.search).has('mapi');
@@ -36,6 +38,11 @@
 
   let dados = null, cred = null, gerado = null;
   let area = 'geral', grupo = ler(CHAVE_GRUPO) || 'bl', item = null, ultimoCarregar = 0;
+  // pesquisa por data na Solução: dataSel = dia fechado escolhido (null = hoje); cal = mês aberto no calendário (null = fechado)
+  let dataSel = null, cal = null;
+  let modo = ler(CHAVE_MODO) === 'ind' ? 'ind' : 'tudo';
+  let localDim = ['olt', 'cidade', 'estado'].includes(ler(CHAVE_LOCAL)) ? ler(CHAVE_LOCAL) : 'olt', localOrdem = 'dia';
+  const rotTotal = () => (modo === 'ind' ? 'Todos os indevidos' : 'Todas as soluções');
   const ESTADO = { curva: { sel: null, off: {} }, tend: { sel: null, off: {} }, magic: { sel: null, off: {} } };
 
   // ---------- dados ----------
@@ -198,9 +205,97 @@
   // ---------- Solução aplicada ----------
   function nomeSemana(d) { const ds = L.diaSemana(d.referencia); return ds == null ? 'mesmos dias' : L.DIAS_PL[ds]; }
 
+  // botão da data (abre o calendário) e, num dia fechado, o atalho de volta para hoje
+  // Tudo × só os indevidos (o pacote antigo, sem o campo indevido, não mostra a escolha)
+  function barraModo() {
+    const gs = (dados && dados.solucao && dados.solucao.grupos) || [];
+    if (!gs.length || gs[0].indevido === undefined) return '';
+    return `<div class="modo" role="group" aria-label="Contar">${[['tudo', 'Tudo'], ['ind', 'Só indevido']].map(([k, r]) =>
+      `<button type="button" data-modo="${k}" aria-pressed="${modo === k}">${r}</button>`).join('')}</div>`;
+  }
+
+  // resumo devido × indevido do produto (dados originais, não o modo); hoje até agora ou o dia fechado escolhido
+  function blocoDI() {
+    const d = dados;
+    if (!d || !d.solucao || !d.solucao.grupos || d.solucao.grupos[0].indevido === undefined) return '';
+    const r = dataSel ? L.devidoIndevidoDia(d, grupo, dataSel) : L.devidoIndevido(d, grupo);
+    const gr = d.solucao.grupos.find(x => x.id === grupo);
+    if (!r || !gr) return '';
+    if (!r.total) return sec(`Devido × indevido · ${gr.nome}`, '<p class="vazio">Sem atendimentos para classificar.</p>');
+    const partes = [['Devido', r.devido, '--s2'], ['Indevido', r.indevido, '--s3'], ['Sem classificação', r.sem, '--cinza']].filter(x => x[1] > 0);
+    const barra = `<div class="pilha" role="img" aria-label="${esc(partes.map(x => `${x[0]} ${x[1]}`).join(', '))}">${partes.map(x =>
+      `<i style="flex:${x[1]};background:var(${x[2]})" title="${esc(x[0])}: ${esc(n(x[1]))}"></i>`).join('')}</div>`;
+    const leg = `<div class="leg">${partes.map(x => `<span class="l"><i class="pt" style="background:var(${x[2]})"></i>${esc(x[0])} <b>${esc(n(x[1]))}</b>&nbsp;${esc(n(Math.round(x[1] * 100 / r.total)))}%</span>`).join('')}</div>`;
+    const ds = L.diaSemana(dataSel || d.referencia), sem = L.DIAS_PL[ds];
+    const quando = dataSel ? 'no dia inteiro' : `até ${d.periodo ? d.periodo.ate : ''}`;
+    const pp = r.dif_pp == null ? '' : ` <span class="var ${r.dif_pp >= 0.5 ? 'sobe' : r.dif_pp <= -0.5 ? 'desce' : 'igual'}">${r.dif_pp >= 0.5 ? '▲ +' : r.dif_pp <= -0.5 ? '▼ ' : '● '}${esc(n(Math.round(r.dif_pp * 10) / 10))} p.p.</span>`;
+    const txt = r.media_pct == null ? `<p class="vazio">Indevido: <b>${esc(n(Math.round(r.pct)))}%</b> dos atendimentos.</p>`
+      : `<p class="vazio">Indevido: <b>${esc(n(Math.round(r.pct * 10) / 10))}%</b> · média das ${esc(r.semanas)} ${esc(sem)} ${dataSel ? 'anteriores' : ''} ${esc(quando)}: ${esc(n(Math.round(r.media_pct * 10) / 10))}%${pp}</p>`;
+    return sec(`Devido × indevido · ${gr.nome}${dataSel ? ' · ' + L.ddmm(dataSel) : ''}`, barra + leg + txt, 'Classificação da árvore do tabulador, na tabulação que vale (um PON por produto).');
+  }
+
+  function barraData(d) {
+    if (!d.hist || !(d.hist.dias || []).length) return barraModo();
+    const iso = dataSel || d.referencia, ds = L.diaSemana(iso);
+    const rot = dataSel ? `${L.DIAS[ds] || ''} ${L.ddmm(iso)} · dia inteiro` : `Hoje · ${L.DIAS[ds] || ''} ${L.ddmm(iso)}`;
+    return `<div class="data-bar"><button type="button" class="data-bt" data-cal="1" aria-haspopup="dialog" aria-label="Escolher a data. Agora: ${esc(rot)}">`
+      + `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>`
+      + `<span>${esc(rot)}</span><svg class="seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>`
+      + (dataSel ? `<button type="button" class="data-hoje" data-hoje="1">Voltar para hoje</button>` : '') + '</div>' + barraModo();
+  }
+
+  // calendário (diálogo no estilo do app): só os dias com dados ficam habilitados
+  function telaCalendario(d) {
+    if (!cal) return '';
+    const disp = L.diasDisponiveis(d);
+    const mais = disp[disp.length - 1], menos = disp[0];
+    const chaveMes = (a, m) => a * 12 + m;
+    const [ai, mi] = mais.split('-').map(Number), [af, mf] = menos.split('-').map(Number);
+    const podeAnt = chaveMes(cal.ano, cal.mes) > chaveMes(ai, mi), podeProx = chaveMes(cal.ano, cal.mes) < chaveMes(af, mf);
+    const escolhido = dataSel || d.referencia;
+    const grade = L.mesCalendario(cal.ano, cal.mes, disp).map(sem => `<div class="cal-l">${sem.map(c => {
+      if (!c) return '<span class="cal-v"></span>';
+      const ds = L.DIAS[L.diaSemana(c.iso)];
+      const nome = `${ds}, ${c.dia} de ${L.MESES[cal.mes - 1]}${c.iso === d.referencia ? ' (hoje)' : ''}`;
+      if (!c.ok) return `<span class="cal-d off" aria-hidden="true">${c.dia}</span>`;
+      return `<button type="button" class="cal-d${c.iso === escolhido ? ' sel' : ''}${c.iso === d.referencia ? ' hj' : ''}" data-dia="${esc(c.iso)}" aria-label="${esc(nome)}"${c.iso === escolhido ? ' aria-current="date"' : ''}>${c.dia}</button>`;
+    }).join('')}</div>`).join('');
+    return `<div class="cal-fundo" data-cal-fechar="1"><div class="cal" role="dialog" aria-modal="true" aria-labelledby="calTit">
+      <div class="cal-topo"><button type="button" class="cal-nav" data-cal-mes="-1" aria-label="Mês anterior"${podeAnt ? '' : ' disabled'}>‹</button>
+        <h2 id="calTit">${esc(L.MESES[cal.mes - 1])} ${cal.ano}</h2>
+        <button type="button" class="cal-nav" data-cal-mes="1" aria-label="Próximo mês"${podeProx ? '' : ' disabled'}>›</button></div>
+      <div class="cal-l cal-sem" aria-hidden="true">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map(x => `<span>${x}</span>`).join('')}</div>
+      ${grade}
+      <p class="cal-nota">Só os dias com dados podem ser escolhidos: hoje e os ${disp.length - 1} dias carregados no MAPI.</p>
+      <div class="cal-acoes"><button type="button" class="cal-bt" data-dia="${esc(d.referencia)}">Hoje</button><button type="button" class="cal-bt sec2" data-cal-fechar="1">Fechar</button></div>
+    </div></div>`;
+  }
+
+  // Solução num dia fechado: o dia inteiro × os mesmos dias da semana anteriores a ele
+  function telaSolucaoDia(d, iso) {
+    const tot = L.totaisDoDia(d, iso);
+    if (!tot.some(x => x.id === grupo)) grupo = tot[0] ? tot[0].id : 'bl';
+    const chips = `<div class="chips-f" role="group" aria-label="Produto">${tot.map(x => `<button type="button" data-grupo="${esc(x.id)}" aria-pressed="${x.id === grupo}">${esc(x.nome)}<b>${esc(n(x.total))}</b></button>`).join('')}</div>`;
+    const G = L.itensDoDia(d, grupo, iso);
+    const ds = L.diaSemana(iso), sem = L.DIAS_PL[ds];
+    const nSem = G ? G.totalCmp.semanas.length : 0;
+    const sub = nSem ? `Dia inteiro de ${L.DIAS[ds]} ${L.ddmm(iso)}, um PON por produto. A variação compara com a média das ${nSem} ${sem} anteriores a ele. Toque numa solução para ver o comparativo.`
+      : `Dia inteiro de ${L.DIAS[ds]} ${L.ddmm(iso)}, um PON por produto. Não há ${sem} anteriores carregadas para comparar.`;
+    const max = Math.max(1, ...(G ? G.itens.map(i => i.n) : [1]));
+    const linha = (i, total) => `<button type="button" class="it${total ? ' total' : ''}${i.n ? '' : ' zero'}" data-item="${esc(i.k)}">
+        <span class="nm">${esc(i.nome)}</span><b class="n">${esc(n(i.n))}</b>
+        <span class="tr">${total ? '' : `<i style="width:${(100 * i.n / max).toFixed(1)}%"></i>`}</span>
+        <span class="cmp">${nSem ? `${chipVar(i.variacao, i.media_dia)} vs ${esc(sem)}` : ''}</span></button>`;
+    const total = G && Object.assign({ k: L.chave(grupo, L.TOTAL), nome: `${rotTotal()} · ${G.nome}`, n: G.total }, G.totalCmp);
+    return chips + blocoDI() + sec(`${modo === 'ind' ? 'Indevido' : 'Solução aplicada'} · ${G ? G.nome : ''} · ${L.ddmm(iso)}`, G && G.itens.length ? `<div class="its">${linha(total, true)}${G.itens.map(i => linha(i, false)).join('')}</div>`
+      : `<p class="vazio">${modo === 'ind' ? 'Nenhum indevido' : 'Nenhum atendimento'} deste produto neste dia.</p>`, (modo === 'ind' ? 'Só os classificados como indevido. ' : '') + sub);
+  }
+
   function telaSolucao(d) {
     const s = d.solucao || {};
-    if (!s.grupos) return faixas(d) + sec('Solução aplicada', indisp());
+    if (dataSel && !(d.hist && (d.hist.dias || []).includes(dataSel))) dataSel = null; // o dia saiu da janela de 60 dias
+    if (dataSel) return faixas(d) + barraData(d) + telaSolucaoDia(d, dataSel);
+    if (!s.grupos) return faixas(d) + barraData(d) + sec('Solução aplicada', indisp());
     if (!s.grupos.some(x => x.id === grupo)) grupo = s.grupos[0] ? s.grupos[0].id : 'bl';
     const chips = `<div class="chips-f" role="group" aria-label="Produto">${s.grupos.map(x => `<button type="button" data-grupo="${esc(x.id)}" aria-pressed="${x.id === grupo}">${esc(x.nome)}<b>${esc(n(x.total))}</b></button>`).join('')}</div>`;
     const G = L.itensDoGrupo(d, grupo);
@@ -213,22 +308,51 @@
         <span class="nm">${esc(i.nome)}</span><b class="n">${esc(n(i.n))}</b>
         <span class="tr">${total ? '' : `<i style="width:${(100 * i.n / max).toFixed(1)}%"></i>`}</span>
         <span class="cmp">${temHist ? `${chipVar(i.variacao, i.media_ate)} vs ${esc(sem)}` : ''}</span></button>`;
-    const total = Object.assign({ k: L.chave(grupo, L.TOTAL), nome: `Todas as soluções · ${G.nome}`, n: G.total }, G.totalCmp);
+    const total = Object.assign({ k: L.chave(grupo, L.TOTAL), nome: `${rotTotal()} · ${G.nome}`, n: G.total }, G.totalCmp);
     total.variacao = L.variacao(G.total, total.media_ate);
-    return faixas(d) + chips + sec(`Solução aplicada · ${G.nome}`, G.itens.length ? `<div class="its">${linha(total, true)}${G.itens.map(i => linha(i, false)).join('')}</div>`
-      : '<p class="vazio">Nenhum atendimento deste produto hoje até agora.</p>', sub);
+    return faixas(d) + barraData(d) + chips + blocoDI() + sec(`${modo === 'ind' ? 'Indevido' : 'Solução aplicada'} · ${G.nome}`, G.itens.length ? `<div class="its">${linha(total, true)}${G.itens.map(i => linha(i, false)).join('')}</div>`
+      : `<p class="vazio">${modo === 'ind' ? 'Nenhum indevido' : 'Nenhum atendimento'} deste produto hoje até agora.</p>`, (modo === 'ind' ? 'Só os classificados como indevido. ' : '') + sub);
+  }
+
+  // comparativo de um item num dia fechado (dia inteiro × mesmos dias da semana anteriores, e a tendência com o dia marcado)
+  function telaItemDia(d, k, iso) {
+    const sep = k.indexOf('|'), g = k.slice(0, sep), sol = k.slice(sep + 1);
+    const gr = L.totaisDoDia(d, iso).find(x => x.id === g) || { nome: g };
+    const nome = sol === L.TOTAL ? rotTotal() : sol;
+    const c = L.comparativoDia(d.hist, k, iso);
+    const ds = L.diaSemana(iso), sem = L.DIAS_PL[ds], dia = `${L.DIAS[ds]} ${L.ddmm(iso)}`;
+    const topo = `<button type="button" class="volta" data-voltar="1">‹ Voltar</button>${faixas(d)}`
+      + sec('', `<div class="det-t"><h2>${esc(nome)}</h2><div class="meta">${esc(gr.nome)}${modo === 'ind' ? ' · só indevidos' : ''} · um PON por produto · ${esc(dia)} (dia inteiro)</div></div>
+        <div class="kpis k3">${kpi(dia[0].toUpperCase() + dia.slice(1), n(c.total), 'dia inteiro', true)}${kpi(`Média das ${sem} anteriores`, c.media_dia == null ? '—' : n(Math.round(c.media_dia * 10) / 10), c.semanas.length ? `${c.semanas.length} semana(s)` : 'sem histórico')}`
+        + `${kpi('Variação', c.variacao == null ? '—' : `${c.variacao > 0 ? '+' : ''}${n(Math.round(c.variacao))}%`, 'sobre a média')}</div>
+        ${c.media_dia != null ? `<p class="vazio">Neste dia ficou ${chipVar(c.variacao, c.media_dia)} em relação à média das ${esc(sem)} anteriores.</p>` : ''}`);
+    let corpo = '';
+    if (c.semanas.length) {
+      corpo += sec(`${dia[0].toUpperCase() + dia.slice(1)} × ${sem} anteriores`, `<table class="cmpt"><thead><tr><th>Dia</th><th>Dia inteiro</th></tr></thead><tbody>
+        <tr class="hoje"><td>${esc(dia)}</td><td>${esc(n(c.total))}</td></tr>
+        ${c.semanas.map(x => `<tr><td>${esc(L.DIAS[ds])} ${esc(L.ddmm(x.dia))}</td><td>${esc(n(x.total))}</td></tr>`).join('')}
+        <tr class="med"><td>Média</td><td>${esc(n(Math.round(c.media_dia * 10) / 10))}</td></tr></tbody></table>`, 'A curva hora a hora existe só para hoje.');
+    }
+    const td = L.tendencia(d.hist, k, iso);
+    const tend = linhas('tend', td.rotulos, [{ k: 'dia', nome: 'Dia inteiro', cor: '--s2', largura: 2, valores: td.valores, fixa: true }], {
+      h: 140, aria: `Tendência diária de ${td.dias.length} dias, com as ${sem} marcadas`,
+      marcas: { serie: 'dia', em: td.mesmos, cor: '--s1' }, extraLeg: `<span class="l"><i class="pt" style="background:var(--s1)"></i>${esc(sem[0].toUpperCase() + sem.slice(1))}</span>`,
+      dica: 'Toque ou arraste no gráfico para ver cada dia.',
+      leitura: (i) => `<b>${esc(L.DIAS[L.diaSemana(td.dias[i])] || '')} ${esc(td.rotulos[i])}</b> · ${esc(n(td.valores[i]))} no dia inteiro`
+    });
+    return topo + corpo + sec(`Tendência · ${td.dias.length} dias`, tend, `Total de cada dia inteiro; ${dia} já vem selecionado.`);
   }
 
   function telaItem(d, k) {
     const sep = k.indexOf('|'), g = k.slice(0, sep), sol = k.slice(sep + 1);
     const gr = ((d.solucao && d.solucao.grupos) || []).find(x => x.id === g) || { nome: g };
-    const nome = sol === L.TOTAL ? 'Todas as soluções' : sol;
+    const nome = sol === L.TOTAL ? rotTotal() : sol;
     const hist = d.hist, ate = d.periodo ? d.periodo.ate : '';
     const c = L.comparativo(hist, k);
     const hojeN = sol === L.TOTAL ? gr.total : ((gr.itens || []).find(x => x[0] === sol) || [0, 0])[1];
     const sem = nomeSemana(d), dsHoje = L.diaSemana(d.referencia);
     const topo = `<button type="button" class="volta" data-voltar="1">‹ Voltar</button>${faixas(d)}`
-      + sec('', `<div class="det-t"><h2>${esc(nome)}</h2><div class="meta">${esc(gr.nome)} · um PON por produto · hoje até ${esc(ate)}</div></div>
+      + sec('', `<div class="det-t"><h2>${esc(nome)}</h2><div class="meta">${esc(gr.nome)}${modo === 'ind' ? ' · só indevidos' : ''} · um PON por produto · hoje até ${esc(ate)}</div></div>
         <div class="kpis k3">${kpi('Hoje até ' + ate, n(hojeN), '', true)}${kpi(`Média das ${sem} até ${ate}`, c.media_ate == null ? '—' : n(Math.round(c.media_ate * 10) / 10), c.semanas.length ? `${c.semanas.length} semana(s)` : 'sem histórico')}`
         + `${kpi(`Média das ${sem} no dia`, c.media_dia == null ? '—' : n(Math.round(c.media_dia * 10) / 10), c.media_ate == null ? '' : 'dia inteiro')}</div>
         ${c.media_ate != null ? `<p class="vazio">Hoje está ${chipVar(L.variacao(hojeN, c.media_ate), c.media_ate)} em relação à média das ${esc(sem)} no mesmo horário.</p>` : ''}`);
@@ -262,6 +386,34 @@
     return topo + sec(`Hoje × ${sem} anteriores`, tabela, `Até o mesmo horário (${ate}) e no dia inteiro.`)
       + sec('Curva do dia (acumulada)', curva, `Hoje sobre as ${sem} anteriores, hora a hora.`)
       + sec(`Tendência · ${td.dias.length} dias`, tend, 'Total de cada dia inteiro.');
+  }
+
+  // ---------- Locais (OLT, cidade, UF) ----------
+  const DIM_LOCAL = [['olt', 'OLT'], ['cidade', 'Cidade'], ['estado', 'UF']];
+  function telaLocais(d) {
+    if (!d.locais || !d.locais.olt) return faixas(d) + sec('Locais', (d.erros || {}).locais ? indisp() : '<p class="vazio">O MAPI ainda não manda os locais (atualize o MAPI).</p>');
+    const dims = `<div class="chips-f" role="group" aria-label="Agrupar por">${DIM_LOCAL.map(([k, r]) => `<button type="button" data-dim="${k}" aria-pressed="${localDim === k}">${r}</button>`).join('')}</div>`;
+    const ordem = `<div class="modo" role="group" aria-label="Ordenar">${[['dia', 'Hoje'], ['hora', 'Última hora']].map(([k, r]) =>
+      `<button type="button" data-ordem="${k}" aria-pressed="${localOrdem === k}">${r}</button>`).join('')}</div>`;
+    const r = L.locais(d, localDim, localOrdem);
+    const nomeDim = { olt: 'OLTs', cidade: 'cidades', estado: 'UFs' }[localDim];
+    const ate = d.periodo ? d.periodo.ate : '';
+    let corpo;
+    if (!r || !r.lista.length) corpo = `<p class="vazio">${localOrdem === 'hora' ? 'Nenhum atendimento na última hora.' : 'Nada hoje até agora.'}</p>`;
+    else {
+      const max = Math.max(1, ...r.lista.map(x => (localOrdem === 'hora' ? x.hora : x.pons)));
+      corpo = `<div class="its">${r.lista.map(x => {
+        const v = localOrdem === 'hora' ? x.hora : x.pons;
+        const det = localOrdem === 'hora' ? `${n(x.pons)} hoje` : `${n(x.hora)} na última hora`;
+        return `<div class="it fixo"><span class="nm">${esc(x.nome)}</span><b class="n">${esc(n(v))}</b>
+          <span class="tr"><i style="width:${(100 * v / max).toFixed(1)}%"></i></span>
+          <span class="cmp">${esc(det)}${x.repetidos_pct == null ? '' : ` · repetidos ${esc(n(Math.round(x.repetidos_pct)))}%`}</span></div>`;
+      }).join('')}</div>`;
+    }
+    const kp = r && r.top5_pct != null ? `<div class="kpis">${kpi(`5 maiores ${nomeDim}`, n(Math.round(r.top5_pct)) + '%', 'dos atendimentos únicos de hoje', true)}${kpi('Atendimentos únicos', n(r.base), `hoje até ${ate}`)}</div>` : '';
+    const sub = localOrdem === 'hora' ? `PONs com tabulação nos últimos 60 minutos. Ao lado, o total de hoje.`
+      : `PONs distintos de hoje até ${ate} (tabulações com observação ou produto). Ao lado, quantos foram na última hora.`;
+    return faixas(d) + dims + ordem + (kp ? sec('Concentração', kp) : '') + sec(`${nomeDim[0].toUpperCase() + nomeDim.slice(1)} com mais atendimentos${localOrdem === 'hora' ? ' na última hora' : ' hoje'}`, corpo, sub);
   }
 
   // ---------- Magic ----------
@@ -299,19 +451,24 @@
     $('sub').innerHTML = `<span class="nw"><span class="vivo" aria-hidden="true"></span> hoje até ${esc((d.periodo && d.periodo.ate) || horaDe(d.coletado_em))}</span>`
       + (nTab != null ? `<span class="nw">${esc(n(nTab))} tabulações</span>` : '');
     let html;
-    if (item && area === 'solucao') html = telaItem(d, item);
-    else if (area === 'solucao') html = telaSolucao(d);
+    const dv = modo === 'ind' ? L.modoIndevido(d) : d;   // Solução no modo "só indevido": as mesmas telas em cima dos indevidos
+    if (item && area === 'solucao') html = dataSel ? telaItemDia(dv, item, dataSel) : telaItem(dv, item);
+    else if (area === 'solucao') html = telaSolucao(dv);
+    else if (area === 'locais') html = telaLocais(d);
     else if (area === 'magic') html = telaMagic(d);
     else html = telaGeral(d);
     const y = window.scrollY;
-    $('conteudo').innerHTML = html;
+    $('conteudo').innerHTML = html + (area === 'solucao' ? telaCalendario(d) : '');
     window.scrollTo(0, y);
     $('rodape').textContent = `v${APP_VERSION}` + (cred && cred.matricula ? ` · entrou pelo HUB (${cred.matricula})` : '');
   }
 
   function abrirItem(k) {
     if (!item) { try { history.pushState({ nx: 1 }, ''); } catch (e) { /* sem histórico: o botão Voltar do app basta */ } }
-    item = k; ESTADO.curva.sel = null; ESTADO.tend.sel = null; desenhar(); window.scrollTo(0, 0);
+    item = k; ESTADO.curva.sel = null;
+    const ix = dataSel && dados && dados.hist ? dados.hist.dias.indexOf(dataSel) : -1;
+    ESTADO.tend.sel = ix >= 0 ? ix : null;
+    desenhar(); window.scrollTo(0, 0);
   }
   function fecharItem(doHistorico) {
     if (!item) return;
@@ -319,6 +476,15 @@
     desenhar(); // desenha já: o popstate do history.back() abaixo chega com o item fechado e não redesenha
     if (!doHistorico && history.state && history.state.nx) { try { history.back(); } catch (e) { /* sem histórico: já voltou */ } }
   }
+
+  function abrirCal() {
+    const iso = dataSel || (dados && dados.referencia);
+    if (!iso) return;
+    const [a, m] = iso.split('-').map(Number);
+    cal = { ano: a, mes: m }; desenhar(); focarCal();
+  }
+  function fecharCal() { cal = null; desenhar(); const b = document.querySelector('[data-cal]'); if (b) b.focus(); }
+  function focarCal() { const b = document.querySelector('.cal-d.sel') || document.querySelector('.cal-d') || document.querySelector('.cal-nav'); if (b) b.focus(); }
 
   function selecionar(svg, clientX) {
     const r = svg.getBoundingClientRect(), w = +svg.dataset.w;
@@ -330,9 +496,22 @@
 
   function aoTocar(ev) {
     const t = ev.target;
+    if (t.closest('[data-cal]')) return abrirCal();
+    if (t.closest('[data-hoje]')) { dataSel = null; return desenhar(); }
+    if (cal) {
+      const mv = t.closest('[data-cal-mes]');
+      if (mv) { if (!mv.disabled) { const m = cal.ano * 12 + (cal.mes - 1) + Number(mv.dataset.calMes); cal = { ano: Math.floor(m / 12), mes: (m % 12) + 1 }; desenhar(); focarCal(); } return; }
+      const dd = t.closest('[data-dia]');
+      if (dd) { dataSel = dd.dataset.dia === dados.referencia ? null : dd.dataset.dia; cal = null; return desenhar(); }
+      if (t.closest('[data-cal-fechar]') && (t.classList.contains('cal-fundo') || t.closest('.cal-bt'))) return fecharCal();
+      if (t.closest('.cal')) return;
+    }
     const svg = t.closest('svg[data-graf]'); if (svg) return selecionar(svg, ev.clientX);
     const sr = t.closest('[data-serie]');
     if (sr) { const [id, k] = sr.dataset.serie.split(':'); ESTADO[id].off[k] = !ESTADO[id].off[k]; return desenhar(); }
+    const md = t.closest('[data-modo]'); if (md) { modo = md.dataset.modo === 'ind' ? 'ind' : 'tudo'; guardar(CHAVE_MODO, modo); return desenhar(); }
+    const dm = t.closest('[data-dim]'); if (dm) { localDim = dm.dataset.dim; guardar(CHAVE_LOCAL, localDim); return desenhar(); }
+    const od = t.closest('[data-ordem]'); if (od) { localOrdem = od.dataset.ordem === 'hora' ? 'hora' : 'dia'; return desenhar(); }
     const gb = t.closest('[data-grupo]'); if (gb) { grupo = gb.dataset.grupo; guardar(CHAVE_GRUPO, grupo); return desenhar(); }
     if (t.closest('[data-voltar]')) return fecharItem(false);
     const it = t.closest('[data-item]'); if (it) return abrirItem(it.dataset.item);
@@ -366,6 +545,7 @@
     });
     $('btAtualizar').addEventListener('click', () => { ultimoCarregar = Date.now(); carregar(); });
     window.addEventListener('popstate', () => { if (item) fecharItem(true); });
+    document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && cal) fecharCal(); });
     const sel = $('selAuto');
     sel.value = String(intervaloAuto());
     sel.addEventListener('change', () => { guardar(CHAVE_AUTO, sel.value); reiniciarContagem(); });

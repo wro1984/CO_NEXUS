@@ -4,6 +4,10 @@
  *   comparativo(): hoje até agora × os mesmos dias da semana (até o mesmo horário e no dia inteiro), com a média e a variação;
  *   curvas():      a curva do dia hora a hora (acumulada) de hoje, de cada mesmo dia da semana e a média deles;
  *   tendencia():   o dia inteiro de cada dia do histórico (60 dias), marcando os mesmos dias da semana de hoje;
+ *   itensDoDia(), comparativoDia(), totaisDoDia(): a tela Solução num dia fechado (pesquisa por data), × os mesmos dias da semana
+ *                  anteriores a ele no dia inteiro; diasDisponiveis() e mesCalendario(): o calendário (só os dias que existem);
+ *   modoIndevido(): os mesmos dados contando só os indevidos; devidoIndevido(), devidoIndevidoDia(): o resumo devido × indevido;
+ *   locais(): concentração por OLT, cidade e UF (hoje, com a última hora);
  *   multi(), indiceDoToque(), topoEscala(): geometria dos gráficos de linha.
  * Chave de um item: "<produto>|<solução>" (ex.: "bl|Abertura TA"); "<produto>|*" = todas as soluções do produto.
  */
@@ -82,6 +86,148 @@
     return { id: gr.id, nome: gr.nome, total: gr.total, totalCmp: comparativo(hist, chave(g, TOTAL)), itens };
   }
 
+  // ---------- pesquisa por data (dias fechados do histórico) ----------
+  // datas que dá para escolher: hoje (referencia) + os dias carregados no MAPI, do mais recente ao mais antigo
+  function diasDisponiveis(dados) {
+    const ds = ((dados && dados.hist && dados.hist.dias) || []).slice();
+    if (dados && dados.referencia && !ds.includes(dados.referencia)) ds.push(dados.referencia);
+    return ds.sort().reverse();
+  }
+
+  // um dia fechado × os mesmos dias da semana ANTERIORES a ele (até 8), no dia inteiro
+  function comparativoDia(hist, k, iso, max) {
+    const it = hist && hist.itens ? hist.itens[k] : null;
+    const ds = (hist && hist.dias) || [];
+    const i = ds.indexOf(iso);
+    const ws = diaSemana(iso);
+    const total = it && i >= 0 ? (it.dia[i] || 0) : 0;
+    const semanas = [];
+    for (let j = i - 1; j >= 0 && semanas.length < (max || 8); j--) {
+      if (diaSemana(ds[j]) === ws) semanas.push({ dia: ds[j], total: it ? (it.dia[j] || 0) : 0 });
+    }
+    const m = semanas.length ? media(semanas.map(s => s.total)) : null;
+    return { dia: iso, total, semanas, media_dia: m, variacao: variacao(total, m) };
+  }
+
+  // a lista da tela Solução para um dia fechado: soluções do produto com valor no dia (ou na média dos mesmos dias anteriores)
+  function itensDoDia(dados, g, iso) {
+    const hist = dados && dados.hist;
+    const gr = ((dados && dados.solucao && dados.solucao.grupos) || []).find(x => x.id === g) || { id: g, nome: g };
+    if (!hist || !hist.itens || !(hist.dias || []).includes(iso)) return null;
+    const itens = [];
+    Object.keys(hist.itens).forEach(kk => {
+      const sep = kk.indexOf('|'), gg = kk.slice(0, sep), s = kk.slice(sep + 1);
+      if (gg !== g || s === TOTAL) return;
+      const c = comparativoDia(hist, kk, iso);
+      if (c.total > 0 || c.media_dia > 0) itens.push(Object.assign({ k: kk, nome: s, n: c.total }, c));
+    });
+    itens.sort((a, b) => b.n - a.n || (b.media_dia || 0) - (a.media_dia || 0) || a.nome.localeCompare(b.nome));
+    const tc = comparativoDia(hist, chave(g, TOTAL), iso);
+    return { id: g, nome: gr.nome, total: tc.total, totalCmp: tc, itens };
+  }
+
+  // total de cada produto num dia fechado (chips)
+  function totaisDoDia(dados, iso) {
+    const hist = dados && dados.hist;
+    const i = hist && hist.dias ? hist.dias.indexOf(iso) : -1;
+    return ((dados && dados.solucao && dados.solucao.grupos) || []).map(gr => {
+      const it = hist && hist.itens ? hist.itens[chave(gr.id, TOTAL)] : null;
+      return { id: gr.id, nome: gr.nome, total: it && i >= 0 ? (it.dia[i] || 0) : 0 };
+    });
+  }
+
+  // grade do mês (semanas de domingo a sábado) para o calendário; null = casa vazia
+  function mesCalendario(ano, mes, disponiveis) {
+    const disp = new Set(disponiveis || []);
+    const primeiro = new Date(Date.UTC(ano, mes - 1, 1)).getUTCDay();
+    const ndias = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+    const casas = new Array(primeiro).fill(null);
+    for (let d = 1; d <= ndias; d++) {
+      const iso = `${ano}-${String(mes).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      casas.push({ iso, dia: d, ok: disp.has(iso) });
+    }
+    while (casas.length % 7) casas.push(null);
+    const semanas = [];
+    for (let i = 0; i < casas.length; i += 7) semanas.push(casas.slice(i, i + 7));
+    return semanas;
+  }
+  const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+
+  // ---------- devido × indevido ----------
+  // os mesmos dados contando só os INDEVIDOS: a tela Solução, a pesquisa por data e o comparativo funcionam igual em cima deles
+  function modoIndevido(dados) {
+    if (!dados) return dados;
+    const s = dados.solucao || {};
+    const grupos = (s.grupos || []).map(g => Object.assign({}, g, {
+      total: g.indevido || 0,
+      itens: (g.itens || []).filter(i => (i[2] || 0) > 0).map(i => [i[0], i[2]]).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    }));
+    const h = dados.hist;
+    const hist = h ? Object.assign({}, h, {
+      itens: h.itens_ind || {},
+      hoje_horas: h.hoje_horas_ind || {},
+      semana: Object.assign({}, h.semana || {}, { horas: (h.semana && h.semana.horas_ind) || {} })
+    }) : h;
+    return Object.assign({}, dados, { solucao: Object.assign({}, s, s.grupos ? { grupos } : {}), hist });
+  }
+
+  const pct = (p, t) => (t > 0 ? p * 100 / t : null);
+
+  // hoje até agora: devido / indevido / sem classificação do produto, e o % de indevido × os mesmos dias da semana até o mesmo horário
+  function devidoIndevido(dados, g) {
+    const gr = ((dados && dados.solucao && dados.solucao.grupos) || []).find(x => x.id === g);
+    if (!gr) return null;
+    const total = gr.total || 0, ind = gr.indevido || 0, dev = gr.devido || 0;
+    const h = dados.hist, k = chave(g, TOTAL);
+    let media = null, n = 0;
+    if (h && h.itens && h.itens[k] && h.semana) {
+      const pos = {};
+      (h.dias || []).forEach((d, i) => { pos[d] = i; });
+      const ds = (h.semana.dias || []).filter(d => d in pos);
+      const ti = h.itens[k], ii = (h.itens_ind || {})[k];
+      const st = ds.reduce((a, d) => a + (ti.ate[pos[d]] || 0), 0);
+      const si = ds.reduce((a, d) => a + (ii ? ii.ate[pos[d]] || 0 : 0), 0);
+      n = ds.length;
+      media = n ? pct(si, st) : null;
+    }
+    const p = pct(ind, total);
+    return { total, devido: dev, indevido: ind, sem: Math.max(0, total - dev - ind), pct: p, media_pct: media, semanas: n,
+      dif_pp: p == null || media == null ? null : p - media };
+  }
+
+  // o mesmo num dia fechado (dia inteiro × os mesmos dias da semana anteriores a ele)
+  function devidoIndevidoDia(dados, g, iso) {
+    const h = dados && dados.hist;
+    const i = h && h.dias ? h.dias.indexOf(iso) : -1;
+    if (i < 0) return null;
+    const k = chave(g, TOTAL);
+    const tot = j => ((h.itens || {})[k] ? h.itens[k].dia[j] || 0 : 0);
+    const ind = j => ((h.itens_ind || {})[k] ? h.itens_ind[k].dia[j] || 0 : 0);
+    const dev = j => ((h.dev_dia || {})[k] ? h.dev_dia[k][j] || 0 : 0);
+    const ws = diaSemana(iso), ant = [];
+    for (let j = i - 1; j >= 0 && ant.length < 8; j--) if (diaSemana(h.dias[j]) === ws) ant.push(j);
+    const st = ant.reduce((a, j) => a + tot(j), 0), si = ant.reduce((a, j) => a + ind(j), 0);
+    const p = pct(ind(i), tot(i)), media = ant.length ? pct(si, st) : null;
+    return { total: tot(i), devido: dev(i), indevido: ind(i), sem: Math.max(0, tot(i) - dev(i) - ind(i)), pct: p, media_pct: media,
+      semanas: ant.length, dif_pp: p == null || media == null ? null : p - media };
+  }
+
+  // ---------- locais (OLT, cidade, UF), só hoje ----------
+  // linhas do MAPI: [nome, pons, última hora, tabulações]. ordem 'dia' ou 'hora'; base = atendimentos únicos de hoje (participação)
+  function locais(dados, dim, ordem, max) {
+    const l = ((dados && dados.locais) || {})[dim];
+    if (!l) return null;
+    const base = dados.geral && dados.geral.volume ? dados.geral.volume.unicos : null;
+    const col = ordem === 'hora' ? 2 : 1;
+    const lista = l.map(x => ({ nome: x[0], pons: x[1] || 0, hora: x[2] || 0, tab: x[3] || 0,
+      repetidos_pct: x[3] > 0 ? Math.max(0, x[3] - x[1]) * 100 / x[3] : null, part: base ? (x[1] || 0) * 100 / base : null }))
+      .filter(x => (col === 2 ? x.hora : x.pons) > 0)
+      .sort((a, b) => (col === 2 ? b.hora - a.hora || b.pons - a.pons : b.pons - a.pons || b.hora - a.hora) || a.nome.localeCompare(b.nome))
+      .slice(0, max || 15);
+    const top5 = l.slice().sort((a, b) => b[1] - a[1]).slice(0, 5).reduce((a, x) => a + (x[1] || 0), 0);
+    return { lista, base, top5_pct: base ? top5 * 100 / base : null };
+  }
+
   // ---------- gráficos ----------
   function topoEscala(max) {
     if (!(max > 0)) return 1;
@@ -108,7 +254,8 @@
     return Math.max(0, Math.min(N - 1, Math.round((x - x0) / (x1 - x0) * (N - 1))));
   }
 
-  const api = { DIAS, DIAS_PL, TOTAL, diaSemana, ddmm, chave, media, variacao, comparativo, acumulado, curvas, tendencia, itensDoGrupo,
+  const api = { DIAS, DIAS_PL, MESES, TOTAL, diaSemana, ddmm, chave, media, variacao, comparativo, acumulado, curvas, tendencia, itensDoGrupo,
+    diasDisponiveis, comparativoDia, itensDoDia, totaisDoDia, mesCalendario, modoIndevido, devidoIndevido, devidoIndevidoDia, locais,
     topoEscala, multi, indiceDoToque };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.NXLogica = api;
 })(typeof self !== 'undefined' ? self : globalThis);
