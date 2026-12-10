@@ -1,7 +1,7 @@
 /* Nexus — service worker (escopo /CO_NEXUS/).
  * Outros apps moram no mesmo endereço (wro1984.github.io): este só mexe nos caches que começam com "co-nexus-v".
  * O dados.json NÃO passa por aqui: vem do Worker da Cloudflare (outro endereço) e o app guarda a cópia cifrada sozinho. */
-const VERSION = '1.3.0';
+const VERSION = '1.3.1';
 const CACHE = 'co-nexus-v' + VERSION;
 const CORE = ['./', 'index.html', 'app.js', 'cripto.js', 'nexus.js', 'config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 

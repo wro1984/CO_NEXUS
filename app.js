@@ -11,7 +11,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.3.0';
+  const APP_VERSION = '1.3.1';
   const CHAVE_AUTO = 'co-nexus-auto';            // intervalo escolhido neste aparelho (segundos; 0 = manual)
   const CHAVE_GRUPO = 'co-nexus-grupo';          // produto aberto na área Solução
   const CHAVE_LOCAL = 'co-nexus-local';          // Locais: olt | cidade | estado
@@ -509,11 +509,18 @@
   }
 
   // ---------- desenho ----------
+  // Indevido e Locais só aparecem quando o MAPI manda os dados (os dois nascem desligados no MAPI: NEXUS_APP_INDEVIDO / NEXUS_APP_LOCAIS)
+  function areaVisivel(d, a) {
+    if (a === 'indevido') { const gs = (d.solucao && d.solucao.grupos) || []; return !!gs.length && gs[0].indevido !== undefined; }
+    if (a === 'locais') return !!(d.locais && d.locais.olt);
+    return true;
+  }
   function desenhar() {
     if (!dados) return;
     const d = dados;
+    if (!areaVisivel(d, area)) { area = 'geral'; item = null; }
     $('areas').hidden = false; $('auto').hidden = MODO_MAPI;
-    $('areas').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.area === area)));
+    $('areas').querySelectorAll('button').forEach(b => { b.hidden = !areaVisivel(d, b.dataset.area); b.setAttribute('aria-pressed', String(b.dataset.area === area)); });
     const vg = (d.geral && d.geral.volume) || null, tg = (d.geral && d.geral.total) || null;
     const nTab = vg ? vg.brutas : tg ? tg.tabulacoes : null; // o mesmo número do card Tabulações
     $('sub').innerHTML = `<span class="nw"><span class="vivo" aria-hidden="true"></span> hoje até ${esc((d.periodo && d.periodo.ate) || horaDe(d.coletado_em))}</span>`

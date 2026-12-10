@@ -8,6 +8,8 @@ Tabulador operacional (Nexus) no celular, aberto pelo **HUB** dos apps.
   - tabela de cada dia da semana anterior (até 8 semanas);
   - curva acumulada hora a hora (hoje × média × dias anteriores);
   - tendência dos últimos 60 dias.
+> **Indevido** e **Locais** estão ocultos por enquanto: o MAPI não os publica e o app só mostra a aba quando o dado vem.
+
 - **Indevido** (separado da Solução): barra devido / indevido / sem classificação de cada produto, o % de indevido × os mesmos dias da
   semana e as soluções com indevido (quanto da solução foi indevido). Toque numa solução para o pop-up **"Por que é indevido?"**: a explicação,
   os caminhos tabulados (defeito → problema) e o uso do Magic nesses indevidos (os dois só para hoje). O botão **"O que é devido e indevido?"**
@@ -23,6 +25,7 @@ Tabulador operacional (Nexus) no celular, aberto pelo **HUB** dos apps.
 | 1.1.0 | Visão geral com Volume operacional e Total tabulado num bloco só (sem o card Total, que repete as Tabulações), Centro de Operações e TEL com contorno colorido e %; Magic sem "Em Enriquecimento"; Voltar do comparativo volta na hora |
 | 1.2.0 | Pesquisa por data na Solução (calendário com os dias disponíveis); devido × indevido (quadro e modo "Só indevido"); aba Locais (OLT, cidade, UF; hoje e última hora); "Visão geral" vira "Geral" |
 | 1.3.0 | Devido × indevido sai da Solução e vira a aba **Indevido** (sem o "Tudo \| Só indevido"); pop-up "Por que é indevido?" por solução (explicação, caminhos defeito → problema e Magic) e "O que é devido e indevido?" |
+| 1.3.1 | As abas **Indevido** e **Locais** só aparecem quando o MAPI manda os dados (hoje os dois estão desligados no MAPI, em discussão com o time) |
 
 ## Como funciona
 
