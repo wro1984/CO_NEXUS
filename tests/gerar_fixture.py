@@ -58,6 +58,28 @@ LOCAIS = ([{"dim": "olt", "olt": f"OLT-{nome}-{i:02d}", "tab": t, "pons": p, "ul
              for u, t, p, h in [("SP", 640, 540, 40), ("MG", 260, 221, 20), ("RJ", 190, 170, 9), ("PR", 160, 140, 7), ("BA", 80, 70, 4)]])
 
 
+# caminhos inventados da árvore (defeito, problema) para o pop-up do indevido
+CAMINHOS = [("Sem navegação", "Equipamento desligado pelo cliente"), ("Sem navegação", "Cabo solto no ambiente do cliente"),
+            ("Lentidão", "Wi-Fi do cliente congestionado"), ("Sem sinal", "Ligou no skill errado"), ("Intermitência", "Boot resolveu"),
+            ("Sem navegação", "Configuração possível no Magic"), ("Lentidão", "Teste de velocidade sem cabo"), ("Sem sinal", "Endereço errado")]
+HOJE = dia_linhas(AGORA.date(), 1.05, nexus_app.quarto_de(AGORA))
+
+
+def indevido_linhas(linhas):
+    """Divide os indevidos de cada solução de hoje em caminhos e situação do Magic (fecha com o ni do card de solução)."""
+    tot = {}
+    for x in linhas:
+        tot[(x["grupo"], x["solucao"])] = tot.get((x["grupo"], x["solucao"]), 0) + x["ni"]
+    r = random.Random(7)
+    out = []
+    for (g, s), ni in tot.items():
+        caminhos = r.sample(CAMINHOS, r.randint(2, 7))
+        for _ in range(ni):
+            d, p = caminhos[min(len(caminhos) - 1, int(r.expovariate(0.6)))]
+            out.append({"grupo": g, "solucao": s, "defeito": d, "problema": p, "mg": r.choices("unE", (5, 4, 1))[0].lower(), "n": 1})
+    return out
+
+
 class Consultas(nexus_app.Consultor):
     def __init__(self):
         super().__init__(conn=None)
@@ -70,7 +92,8 @@ class Consultas(nexus_app.Consultor):
             "tipo": [{"manobra": 172, "voz": 96, "banda_larga": 811, "iptv": 74}],
             "crm": [{"next": 905, "sophia": 471}],
             "pons": [{"max3": 238, "anatel": 15, "max3_agora": 9}],
-            "solucao": dia_linhas(AGORA.date(), 1.05, nexus_app.quarto_de(AGORA)),
+            "solucao": HOJE,
+            "indevido": indevido_linhas(HOJE),
             "locais": LOCAIS,
             "magic": [{"h": h, "status": s, "n": n} for h in range(6, 15) for s, n in
                       (("Magic Utilizado", 30 + h), ("Não Utilizou Magic", 8 + h % 4), ("Em Enriquecimento", 2 if h >= 13 else 0))],

@@ -153,6 +153,7 @@ const DI = {
   referencia: '2026-12-08',
   solucao: { grupos: [{ id: 'bl', nome: 'Banda Larga', total: 20, indevido: 5, devido: 12, itens: [['Abertura TA', 12, 4], ['Reset', 8, 1], ['Troca', 0, 0]] }] },
   geral: { volume: { unicos: 200 } },
+  indevido: { bl: [['Abertura TA', 4, [['Sem sinal', 'Skill errado', 3], ['Lentidão', 'Boot', 1]], [1, 2, 1]]] },
   locais: { olt: [['OLT-A', 50, 1, 60], ['OLT-B', 10, 6, 10], ['OLT-C', 30, 0, 40]] },
   hist: {
     dias: ['2026-11-24', '2026-11-30', '2026-12-01'],
@@ -190,6 +191,42 @@ test('devido × indevido: hoje e % × mesmos dias da semana (soma, não média d
   assert.strictEqual(d.pct, 25);
   assert.strictEqual(d.media_pct, 10);       // terça 24/11: 2 de 20
   assert.strictEqual(L.devidoIndevidoDia(DI, 'bl', '2026-10-01'), null);
+});
+
+test('área Indevido: hoje, % da solução, média dos mesmos dias (soma), caminhos e Magic', () => {
+  const r = L.listaIndevido(DI, 'bl', null);
+  assert.deepStrictEqual(r.itens.map(i => [i.nome, i.ni, i.n]), [['Abertura TA', 4, 12], ['Reset', 1, 8]]);   // sem indevido não entra
+  const a = r.itens[0];
+  assert.strictEqual(Math.round(a.pct * 10) / 10, 33.3);
+  assert.strictEqual(a.media_pct, 3 / 14 * 100);          // (2 + 1) / (9 + 5): terças até o mesmo horário
+  assert.strictEqual(a.semanas, 2);
+  assert.deepStrictEqual(a.motivos[0], { defeito: 'Sem sinal', problema: 'Skill errado', n: 3 });
+  assert.deepStrictEqual(a.magic, { usou: 1, nao: 2, enriq: 1 });
+  assert.strictEqual(r.itens[1].motivos, null);           // solução sem detalhe no pacote: o pop-up mostra só os números
+  assert.deepStrictEqual([r.total.ni, r.total.n, r.total.pct], [5, 20, 25]);
+  assert.strictEqual(L.listaIndevido(DI, 'xx', null), null);
+});
+
+test('área Indevido num dia fechado: dia inteiro × mesmos dias anteriores, sem caminhos', () => {
+  const r = L.listaIndevido(DI, 'bl', '2026-12-01');
+  assert.deepStrictEqual(r.itens.map(i => [i.nome, i.ni, i.n]), [['Abertura TA', 6, 20]]);
+  assert.strictEqual(r.itens[0].pct, 30);
+  assert.strictEqual(Math.round(r.itens[0].media_pct * 10) / 10, 22.2);   // terça 24/11: 2 de 9
+  assert.strictEqual(r.itens[0].motivos, null);
+  assert.strictEqual(r.total.ni, 10);
+  assert.strictEqual(L.listaIndevido(DI, 'bl', '2026-10-01'), null);
+});
+
+test('área Indevido com o pacote do MAPI: fecha com o card de solução', () => {
+  D.solucao.grupos.forEach(g => {
+    const r = L.listaIndevido(D, g.id, null);
+    assert.strictEqual(r.itens.reduce((a, i) => a + i.ni, 0), g.indevido);
+    r.itens.forEach(i => {
+      assert.ok(i.motivos && i.motivos.length, i.nome);
+      assert.strictEqual(i.motivos.reduce((a, m) => a + m.n, 0), i.ni);
+      assert.strictEqual(i.magic.usou + i.magic.nao + i.magic.enriq, i.ni);
+    });
+  });
 });
 
 test('locais: ordem por dia ou pela última hora, repetidos e participação', () => {
