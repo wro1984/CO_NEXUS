@@ -25,7 +25,17 @@ test('todo arquivo do app está no CORE do service worker e na página que o usa
   for (const f of ['config.js', 'cripto.js', 'nexus.js', 'app.js']) assert.ok(ler('hoje.html').includes(`src="${f}?v=`), f);          // o Nexus de hoje
   for (const f of ['partida.js', 'config.js', 'cripto.js', 'b2c.js']) assert.ok(ler('index.html').includes(`src="${f}?v=`), f);         // o Suporte B2C (1ª página)
   assert.ok(ler('index.html').includes('href="b2c.css?v='));
-  assert.ok(ler('index.html').includes('href="hoje.html"') && ler('hoje.html').includes('href="index.html"'));                          // a troca Hoje / D-1
+  assert.ok(ler('index.html').includes('href="hoje.html"') && ler('hoje.html').includes('href="index.html"'));                          // a troca Agora / D-1
+});
+
+test('a troca Agora / D-1 é a mesma nas duas páginas e marca a página atual', () => {
+  const tr = h => h.match(/<nav class="troca"[^>]*>(.*?)<\/nav>/s)[1];
+  const a = tr(ler('hoje.html')), d = tr(ler('index.html'));
+  assert.match(a, /id="lkHoje" aria-current="page"/);                 // em hoje.html, "Agora" é a atual
+  assert.match(d, /id="lkB2c" aria-current="page"/);                  // em index.html, "D-1" é a atual
+  for (const h of [a, d]) assert.ok(/>Agora<\/a>/.test(h) && />D-1<\/a>/.test(h));
+  assert.ok(ler('app.js').includes("$('lkB2c').href = 'index.html' + location.search"));      // a troca mantém o ?mapi
+  assert.ok(ler('b2c.js').includes("document.getElementById('lkHoje'); if (hoje) hoje.href = 'hoje.html' + location.search"));
 });
 
 test('nada carregado de fora e os endereços dos dados batem com a CSP (as duas páginas)', () => {

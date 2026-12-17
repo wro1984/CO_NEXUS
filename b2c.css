@@ -320,6 +320,14 @@ button.cd.on{background:var(--p700);color:#fff}
 
 /* addendum Nexus: troca para o Nexus de hoje e voltar ao HUB, no mesmo cabeçalho */
 [hidden]{display:none!important}
-.ib.pill{width:auto;padding:0 12px;font-size:13px;font-weight:650;white-space:nowrap;text-decoration:none;color:#fff}
 a.ib{text-decoration:none;color:#fff}
 .card.vazio a.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+
+/* troca Agora / D-1 (a mesma nas duas páginas) */
+.troca{display:flex;flex:none;gap:2px;padding:3px;border-radius:12px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.28)}
+.troca a{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:54px;height:30px;padding:0 10px;border-radius:9px;color:#fff;text-decoration:none;font:650 13px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;white-space:nowrap;opacity:.88;transition:background .2s,color .2s}
+.troca a:active{background:rgba(255,255,255,.22)}
+.troca a[aria-current="page"]{background:#fff;color:#642A90;opacity:1;box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.troca a:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.troca .pt{width:7px;height:7px;border-radius:50%;background:#7bd23a;flex:none}
+.troca a[aria-current="page"] .pt{box-shadow:0 0 0 3px rgba(123,210,58,.25)}
