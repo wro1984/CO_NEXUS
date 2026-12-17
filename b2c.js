@@ -7,7 +7,7 @@
  * Nada aberto é guardado no aparelho: só a cópia CIFRADA do dados.json (para abrir sem rede) e a página em que a pessoa estava. */
 (function () {
   'use strict';
-  const APP_VERSION = '1.4.0';
+  const APP_VERSION = '1.4.1';
   window.SNexus = { versao: APP_VERSION };
   const $ = s => document.querySelector(s);
   // aberto dentro do "HUB de Apps" do MAPI (?mapi): sem login do HUB, sem baixar o dados.json, sem service worker; os dados vêm do MAPI por mensagem
@@ -94,6 +94,9 @@
     for (const nome of CAMPOS) if (!C[nome]) return { erros: ['Faltam campos nos dados: ' + nome] };
     const Q = new Uint32Array(n);
     for (let i = 0, p = 0; i < n; i++) { let v = 0, s = 0, b; do { b = qb[p++]; v += (b & 127) * Math.pow(2, s); s += 7; } while (b & 128); Q[i] = v; }
+    // coluna opcional CG (acionaram o Centro de Gerência): sem ela o cartão do CG não aparece, como no modelo
+    const temCG = !!c.tem_cg, CGQ = new Uint32Array(n);
+    if (temCG) { const gb = bytesDe(c.cg); for (let i = 0, p = 0; i < n; i++) { let v = 0, s = 0, b; do { b = gb[p++]; v += (b & 127) * Math.pow(2, s); s += 7; } while (b & 128); CGQ[i] = v; } }
     const dias = c.dias.map(s => ({ tipo: 'DIA', ini: s, fim: s, dias: 1, parcial: false }));
     const meses = c.meses.map(([s, q]) => { const [y, m] = ymd(s); return { tipo: 'MES', ini: s, fim: iso(y, m, q), dias: q, parcial: q < diasNoMes(y, m) }; });
     const RT = new Uint8Array(n), RP = new Uint16Array(n);
@@ -126,7 +129,7 @@
     }
 
 
-    return { n, C, RT, RP, Q, TC, UC, RS, FLW, FD, FP, FS, V, dias, meses, ref: c.ref, avisos: (c.avisos || []).slice(), linhas: c.linhas, totMes: c.total_mes, formatoData: 'AAAA-MM-DD (já conferido pelo MAPI)' };
+    return { n, C, RT, RP, Q, CGQ, temCG, TC, UC, RS, FLW, FD, FP, FS, V, dias, meses, ref: c.ref, avisos: (c.avisos || []).slice(), linhas: c.linhas, totMes: c.total_mes, formatoData: 'AAAA-MM-DD (já conferido pelo MAPI)' };
   }
 
   // ---------------- Estado ----------------
@@ -135,15 +138,15 @@
   const FIL0 = { CO: -1, REDE: -1, PRODUTO: -1, TIPO_OS: -1 };
   const FIL_NOME = { CO: 'CO', REDE: 'Rede', PRODUTO: 'Produto', TIPO_OS: 'Tipo OS' };
   const S = { pg: 'painel', per: 'MES', idx: { DIA: -1, SEMANA: -1, MES: -1 }, fil: { ...FIL0 }, wd: -1, menu: null, info: new Set(), gTab: 'CO', gMet: 'vol', fxTab: 'DEFEITO', fxMet: 'vol', fxOutros: false, aberto: new Set(), dTab: 'up', fOrd: 'vol', faixa: false, tabTodos: false };
-  try { const s = JSON.parse(localStorage.getItem('sn-estado') || '{}'); if (['painel', 'magic', 'fluxos'].includes(s.pg)) S.pg = s.pg; } catch (e) { /* sem armazenamento */ }
-  const guardar = () => { try { localStorage.setItem('sn-estado', JSON.stringify({ pg: S.pg })); } catch (e) { /* ignora */ } };
+  // o app sempre abre no Painel, na visão por Mês: nada da sessão anterior é lembrado
+  try { localStorage.removeItem('sn-estado'); } catch (e) { /* sem armazenamento */ }
 
   // grupos com conta própria (lista "por grupo" e por funcionalidade)
   const GRUPOS = ['CO', 'PRODUTO', 'REDE', 'TIPO_OS', 'FUNCIONALIDADE'];
   const GS = 6;               // por valor: total, devido, indevido, resolvidos, elegíveis, usou a tempo
   let GOFF = {}, VL = 0, SEMANAS = null, CACHE = new Map(), TOT = null;
   // vetor de cada período: 0 total · 1-4 tipos · 5 resolvidos · 6 elegíveis · 7-11 usos · 12-15 tipos dos elegíveis · 16-19 tipos dos sem funcionalidade
-  const NB = 20;
+  const NB = 21;             // 20 = acionaram o Centro de Gerência
   const FS = 4;              // por fluxo e período: total, resolvidos, indevidos, devidos
   function setD(d) {
     D = d; CACHE = new Map(); SEMANAS = null;
@@ -198,7 +201,7 @@
     } else {
       const L = per === 'MES' ? D.meses : D.dias, nP = L.length, tipo = per === 'MES' ? 1 : 0, nF = D.FD.length;
       const V = new Float64Array(nP * VL), FL = new Float64Array(nF * nP * FS);
-      const { C, RT, RP, Q, TC, UC, RS, FLW } = D;
+      const { C, RT, RP, Q, CGQ, TC, UC, RS, FLW } = D;
       const fc = Object.keys(FIL0).filter(k => f[k] >= 0).map(k => [C[k], f[k]]);
       const gc = GRUPOS.map(g => [C[g], GOFF[g]]);
       for (let i = 0; i < D.n; i++) {
@@ -206,7 +209,7 @@
         let ok = true; for (const [col, v] of fc) if (col[i] !== v) { ok = false; break; }
         if (!ok) continue;
         const p = RP[i], q = Q[i], b = p * VL, t = TC[i], u = UC[i], rs = RS[i];
-        V[b] += q; if (t < 4) V[b + 1 + t] += q;
+        V[b] += q; if (t < 4) V[b + 1 + t] += q; V[b + 20] += CGQ[i];
         if (rs) V[b + 5] += q;
         if (u >= 0) { V[b + 6] += q; V[b + 7 + u] += q; if (t < 4) V[b + 12 + t] += q; } else if (t < 4) V[b + 16 + t] += q;
         for (const [col, off] of gc) {
@@ -227,9 +230,10 @@
   // ---------------- Indicadores ----------------
   // maior: true = quanto maior, pior (ex.: % indevido)
   const IND = {
-    indev: { nome: '% Indevido', curto: 'Indevido', maior: true, f: v => v[1] + v[2] > 0 ? v[2] / (v[1] + v[2]) : null },
-    resol: { nome: 'Resolutividade', curto: 'Resolutiv.', maior: false, f: v => v[0] > 0 ? v[5] / v[0] : null },
-    usab: { nome: 'Usabilidade do MagicTool', curto: 'Usabilidade', maior: false, f: v => v[6] > 0 ? v[7] / v[6] : null }
+    indev: { nome: '% Indevido', curto: 'Indevido', maior: true, f: v => v[1] + v[2] > 0 ? v[2] / (v[1] + v[2]) : null, base: v => v[2], baseNome: 'acionamentos indevidos' },
+    resol: { nome: 'Resolutividade', curto: 'Resolutiv.', maior: false, f: v => v[0] > 0 ? v[5] / v[0] : null, base: v => v[5], baseNome: 'acionamentos resolvidos' },
+    usab: { nome: 'Usabilidade do MagicTool', curto: 'Usabilidade', maior: false, f: v => v[6] > 0 ? v[7] / v[6] : null, base: v => v[7], baseNome: 'usaram antes de ligar' },
+    cg: { nome: 'Acionamento do Centro de Gerência', curto: 'CG', maior: true, f: v => D && D.temCG && v[0] > 0 ? v[20] / v[0] : null, base: v => v[20], baseNome: 'acionaram o Centro de Gerência' }
   };
   function mediana(a) { const s = a.filter(x => x != null && isFinite(x)).sort((x, y) => x - y); if (!s.length) return null; const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
   // mediana dos demais períodos (sem o próprio e, se houver o bastante, sem os parciais)
@@ -265,17 +269,17 @@
   function geo(k) { const cw = PW / JANELA, larg = cw * k, x0 = (PW - larg) / 2; return { cw, bw: Math.min(30, cw * .56), cx: c => x0 + c * cw + cw / 2 }; }
   const halo = 'stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round"';
   const hach = id => `<defs><pattern id="${id}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2.6" height="6" fill="#fff" opacity=".55"/></pattern></defs>`;
-  function eixoX(L, ini, k, g, H, j) {
+  function eixoX(L, ini, k, g, H, j, off = 0) {
     let s = '';
     for (let c = 0; c < k; c++) {
       const p = L[ini + c], [a, b] = linhasX(p), sel = ini + c === j, dom = p.tipo === 'DIA' && wdDe(p.ini) === 0;
       const cor = sel ? '#642A90' : dom ? '#c41a60' : '#5b5068';
-      s += `<text x="${g.cx(c)}" y="${H + 15}" text-anchor="middle" font-size="${p.tipo === 'SEMANA' ? 9.5 : 11.5}" font-weight="${sel ? 800 : 650}" fill="${cor}">${esc(a)}</text><text x="${g.cx(c)}" y="${H + 28}" text-anchor="middle" font-size="9.5" font-weight="${sel ? 800 : 600}" fill="${sel ? '#642A90' : dom ? '#c41a60' : '#9a90a8'}">${esc(b)}</text>`;
+      s += `<text x="${g.cx(c)}" y="${H + 15 + off}" text-anchor="middle" font-size="${p.tipo === 'SEMANA' ? 9.5 : 11.5}" font-weight="${sel ? 800 : 650}" fill="${cor}">${esc(a)}</text><text x="${g.cx(c)}" y="${H + 28 + off}" text-anchor="middle" font-size="9.5" font-weight="${sel ? 800 : 600}" fill="${sel ? '#642A90' : dom ? '#c41a60' : '#9a90a8'}">${esc(b)}</text>`;
     }
     return s;
   }
-  function fundoSel(ini, k, g, H, j) { const c = j - ini; if (c < 0 || c >= k) return ''; return `<rect x="${g.cx(c) - g.cw / 2 + 2}" y="0" width="${g.cw - 4}" height="${H + 34}" rx="12" fill="#f3ecf9" stroke="#d5bfe7"/>`; }
-  function toques(ini, k, g, H) { let s = ''; for (let c = 0; c < k; c++) s += `<rect class="col" data-act="per" data-i="${ini + c}" x="${g.cx(c) - g.cw / 2}" y="0" width="${g.cw}" height="${H + 34}" fill="transparent"/>`; return s; }
+  function fundoSel(ini, k, g, H, j, off = 0) { const c = j - ini; if (c < 0 || c >= k) return ''; return `<rect x="${g.cx(c) - g.cw / 2 + 2}" y="0" width="${g.cw - 4}" height="${H + 34 + off}" rx="12" fill="#f3ecf9" stroke="#d5bfe7"/>`; }
+  function toques(ini, k, g, H, off = 0) { let s = ''; for (let c = 0; c < k; c++) s += `<rect class="col" data-act="per" data-i="${ini + c}" x="${g.cx(c) - g.cw / 2}" y="0" width="${g.cw}" height="${H + 34 + off}" fill="transparent"/>`; return s; }
   const compacto = v => v >= 100000 ? (v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 0 }) + ' mil' : fmtInt(v);
   function passo(max, alvo) { const bruto = max / alvo || 1, p = Math.pow(10, Math.floor(Math.log10(bruto))), n = bruto / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p; }
 
@@ -305,9 +309,10 @@
     let lo = 0; const mn = Math.min(...okv, med == null ? 1 : med);
     if (!I.maior && mn > .35) lo = Math.max(0, Math.floor((mn - .12) * 10) / 10);   // percentuais altos: eixo começa mais perto
     const hi = Math.min(1, top + (top - lo) * .12), Y = v => H - (v - lo) / (hi - lo || 1) * (H - T);
-    let s = `<svg class="chart" viewBox="0 0 ${W} ${H + 36}" role="img" aria-label="${esc(I.nome)} por ${unid()}">${hach('hP' + ind)}${fundoSel(ini, k, g, H, j)}`;
+    const OFF = 15;            // linha do volume na base das barras
+    let s = `<svg class="chart" viewBox="0 0 ${W} ${H + 36 + OFF}" role="img" aria-label="${esc(I.nome)} por ${unid()}">${hach('hP' + ind)}${fundoSel(ini, k, g, H, j, OFF)}`;
     const st = passo(hi - lo, 4);
-    for (let v = Math.ceil(lo / st) * st; v <= hi + 1e-9; v += st) { const y = Y(v); s += `<line x1="0" x2="${PW}" y1="${y}" y2="${y}" stroke="#eee8f4"/><text x="${PW + 6}" y="${y + 3.5}" font-size="9.5" fill="#9a90a8">${Math.round(v * 100)}%</text>`; }
+    for (let v = Math.ceil(lo / st) * st; v <= hi + 1e-9; v += st) { const y = Y(v); s += `<line x1="0" x2="${PW}" y1="${y}" y2="${y}" stroke="#eee8f4"/><text x="${PW + 6}" y="${y + 3.5}" font-size="9.5" fill="#9a90a8">${(v * 100).toLocaleString('pt-BR', { maximumFractionDigits: st < 0.01 ? 1 : 0 })}%</text>`; }
     vals.forEach((v, c) => {
       if (v == null) return;
       const p = r.L[ini + c], cor = COR[sta(v, med, I.maior)], y = Y(Math.max(lo, v)), x = g.cx(c) - g.bw / 2;
@@ -316,7 +321,9 @@
       s += `<text x="${g.cx(c)}" y="${y - 5}" text-anchor="middle" font-size="10" font-weight="${ini + c === j ? 800 : 700}" fill="#1f1530" ${halo}>${ppc(v)}</text>`;
     });
     if (med != null) { const y = Y(med); s += `<line x1="0" x2="${PW}" y1="${y}" y2="${y}" stroke="#3a2d4a" stroke-width="1.4" stroke-dasharray="5 4"/>`; }
-    return s + eixoX(r.L, ini, k, g, H, j) + toques(ini, k, g, H) + '</svg>';
+    // quantidade do próprio indicador (o numerador do %) embaixo de cada barra
+    for (let c = 0; c < k; c++) { const b = I.base(vet(r, ini + c)); s += `<text x="${g.cx(c)}" y="${H + 13}" text-anchor="middle" font-size="9.5" font-weight="${ini + c === j ? 800 : 650}" fill="#1f1530">${fmtInt(b)}</text>`; }
+    return s + eixoX(r.L, ini, k, g, H, j, OFF) + toques(ini, k, g, H, OFF) + '</svg>';
   }
   // linha da participação de um fluxo (detalhe)
   function chartPart(vals, L, med) {
@@ -427,17 +434,18 @@
       ${infoBtn('acion', `<p><b>Devido:</b> o técnico precisava do CO. <b>Indevido:</b> o técnico poderia ter resolvido sem ligar (não usou o MagicTool quando devia, ou foi um processo de campo). <b>Improdutivo:</b> queda de ligação sem funcionalidade. <b>Indefinido:</b> o atendente não concluiu o registro.</p><p>Nos fluxos com funcionalidade no MagicTool, devido ou indevido vem da regra do MagicTool. Nos fluxos <b>Sem Funcionalidade</b>, vale a classificação do próprio atendente.</p><p>${S.per === 'DIA' ? '' : 'Períodos parciais aparecem hachurados; a variação usa a média por dia. '}Toque numa coluna para ir àquele ${unid()}.</p>`)}
     </div>`;
   }
-  function cardIndicador(r, ind, id, titulo, extra, infoHtml) {
+  function cardIndicador(r, ind, id, titulo, extra, infoHtml, hi = 1) {
     const I = IND[ind], j = S.idx[S.per], vals = serie(r, ind), v = vals[j], med = medDemais(vals, r.L, j), st = sta(v, med, I.maior);
     return `<div class="card" id="${id}">
       <div class="ch"><h2>${titulo} <small>· ${esc(rotuloCurto(r.L[j]))}</small></h2></div>
       <div class="hero"><span class="big md num">${pct(v)}</span><span class="pill ${st}">${STXT[st]}</span></div>
       ${comparacao(v, j > 0 ? vals[j - 1] : null, med, I.maior)}
-      ${trilho(v, med, I.maior, 0, 1)}
+      ${trilho(v, med, I.maior, 0, hi)}
       ${extra || ''}
       <div class="divi"><div class="lbl2"><span class="lbl">${esc(I.nome)} ${porUnid()}</span></div>
       ${chartPct(r, ind, med)}
-      <div class="leg"><span><i style="background:#99CC33"></i>Normal</span><span><i style="background:#FF9901"></i>Em atenção</span><span><i style="background:#EC357D"></i>Crítico</span><span><i class="tr"></i>mediana ${demais()}</span></div></div>
+      <div class="leg"><span><i style="background:#99CC33"></i>Normal</span><span><i style="background:#FF9901"></i>Em atenção</span><span><i style="background:#EC357D"></i>Crítico</span><span><i class="tr"></i>mediana ${demais()}</span></div>
+      <div class="hint" style="margin-top:4px">Número embaixo da barra: quantidade (${esc(I.baseNome)}).</div></div>
       ${infoBtn(id, infoHtml)}
     </div>`;
   }
@@ -452,6 +460,14 @@
     const extra = `<div class="stats"><div class="st"><div class="k">Resolvidos</div><div class="v">${fmtInt(v[5])}</div></div><div class="st"><div class="k">Rechamou</div><div class="v">${fmtInt(v[0] - v[5])}</div></div><div class="st"><div class="k">Acionamentos</div><div class="v">${fmtInt(v[0])}</div></div></div>`;
     return cardIndicador(r, 'resol', 'cResol', 'Resolutividade', extra,
       `<p><b>Resolutividade = atendimentos resolvidos ÷ total de acionamentos</b> (campo RESOLUÇÃO: Resolvido ou Rechamou).</p><p>Quanto <b>maior</b>, melhor. A cor compara com a mediana ${demais()}: até 10% abaixo é <b>Em atenção</b>; mais que isso, <b>Crítico</b>.</p>`);
+  }
+  function cardCG(r) {
+    const j = S.idx[S.per], v = vet(r, j), vals = serie(r, 'cg'), med = medDemais(vals, r.L, j);
+    const topo = Math.max(med || 0, ...vals.filter(x => x != null), 0.01) * 1.25;
+    const hi = Math.min(1, Math.ceil(topo * 100) / 100);       // escala da barra: percentuais baixos ficam visíveis
+    const extra = `<div class="stats"><div class="st"><div class="k">Acionaram o CG</div><div class="v">${fmtInt(v[20])}</div></div><div class="st"><div class="k">Sem CG</div><div class="v">${fmtInt(v[0] - v[20])}</div></div><div class="st"><div class="k">Acionamentos</div><div class="v">${fmtInt(v[0])}</div></div></div>`;
+    return cardIndicador(r, 'cg', 'cCG', 'Acionamento Centro de Gerência', extra,
+      `<p><b>% CG = atendimentos em que o operador acionou o Centro de Gerência ÷ total de acionamentos.</b> Conta como acionamento do CG quando o ID_GPS foi preenchido.</p><p>Quanto <b>menor</b>, melhor. A cor compara com a mediana ${demais()}: até 10% acima é <b>Em atenção</b>; mais que isso (muito acima da mediana), <b>Crítico</b>.</p>`, hi);
   }
   const GTAB = [['CO', 'CO'], ['PRODUTO', 'Produto'], ['REDE', 'Rede'], ['TIPO_OS', 'Tipo de OS']];
   const GMET = [['vol', 'Acionamentos'], ['resol', 'Resolutividade'], ['indev', '% Indevido']];
@@ -550,7 +566,7 @@
   }
   function pgPainel() {
     const r = calc(S.per);
-    return faixa() + cardAcionamentos(r) + cardIndevido(r) + cardResol(r) + cardGrupos(r) + cardFluxo(r) + cardTabela(r);
+    return faixa() + cardAcionamentos(r) + cardIndevido(r) + cardResol(r) + (D.temCG ? cardCG(r) : '') + cardGrupos(r) + cardFluxo(r) + cardTabela(r);
   }
 
   // ---------------- Página: MagicTool ----------------
@@ -569,7 +585,8 @@
       <div class="divi"><div class="lbl2"><span class="lbl">Como o técnico usou</span><span class="lbl lsum">% dos elegíveis</span></div><div class="usos">${linhas}</div></div>
       <div class="divi"><div class="lbl2"><span class="lbl">Usabilidade ${porUnid()}</span></div>
       ${chartPct(r, 'usab', med)}
-      <div class="leg"><span><i style="background:#99CC33"></i>Normal</span><span><i style="background:#FF9901"></i>Em atenção</span><span><i style="background:#EC357D"></i>Crítico</span><span><i class="tr"></i>mediana ${demais()}</span></div></div>
+      <div class="leg"><span><i style="background:#99CC33"></i>Normal</span><span><i style="background:#FF9901"></i>Em atenção</span><span><i style="background:#EC357D"></i>Crítico</span><span><i class="tr"></i>mediana ${demais()}</span></div>
+      <div class="hint" style="margin-top:4px">Número embaixo da barra: quantidade (usaram antes de ligar).</div></div>
       ${infoBtn('usab', `<p>A regra: nos fluxos <b>elegíveis</b> (que têm funcionalidade no MagicTool), o técnico deve usar a ferramenta <b>antes</b> de acionar o CO. Só depois de tentar ele liga.</p><p><b>Usabilidade = usou antes de ligar ÷ acionamentos elegíveis.</b> "Usou antes" inclui a funcionalidade que travou, se ele esperou 10 minutos ou mais. Os fluxos Sem Funcionalidade não entram nesta conta.</p><p>Quanto <b>maior</b>, melhor. A cor compara com a mediana ${demais()}.</p>`)}
     </div>`;
   }
@@ -773,7 +790,6 @@
     const html = (S.pg === 'magic' ? pgMagic() : S.pg === 'fluxos' ? pgFluxos() : pgPainel()) + `<div class="footer">Suporte B2C Nexus v${APP_VERSION} · dados até ${fmtData(D.ref)}</div>`;
     m.classList.toggle('anima', !!anima || primeira); primeira = false;
     m.innerHTML = html;
-    guardar();
   }
   function trocaWd(w) {
     S.menu = null;

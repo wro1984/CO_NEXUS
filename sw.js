@@ -2,7 +2,7 @@
  * Outros apps moram no mesmo endereço (wro1984.github.io): este só mexe nos caches que começam com "co-nexus-v".
  * O dados.json (os dois: nexus e nexus-b2c) NÃO passa por aqui: vem do Worker da Cloudflare (outro endereço) e o app guarda a cópia cifrada sozinho.
  * A biblioteca do botão compartilhar (html2canvas.min.js) só é baixada quando alguém toca nele: fica fora do CORE e entra no cache ao ser usada. */
-const VERSION = '1.4.0';
+const VERSION = '1.4.1';
 const CACHE = 'co-nexus-v' + VERSION;
 const CORE = ['./', 'index.html', 'hoje.html', 'b2c.js', 'b2c.css', 'partida.js', 'app.js', 'cripto.js', 'nexus.js', 'config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 

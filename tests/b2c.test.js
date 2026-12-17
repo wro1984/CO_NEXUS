@@ -61,6 +61,18 @@ test('montar refaz as listas do modelo e as contas batem com a fonte inventada',
   assert.strictEqual(v[1], fx.totais.mes.devido);
   assert.strictEqual(v[2], fx.totais.mes.indevido);
   assert.strictEqual(v[5], fx.totais.mes.resolvido);
+  assert.strictEqual(I.D.temCG, true);
+  assert.strictEqual(v[20], fx.totais.mes.cg);                              // acionaram o Centro de Gerência (coluna CG)
+});
+
+test('sem a coluna CG o app abre normal e só não tem o cartão do Centro de Gerência', () => {
+  const I = carregarB2C().SNexus.interno;
+  const { cg, tem_cg, ...semCG } = fx.esperado.dados;
+  assert.ok(cg && tem_cg);
+  const d = I.montar(semCG);
+  assert.ok(!d.erros, JSON.stringify(d.erros));
+  assert.strictEqual(d.temCG, false);
+  assert.ok(d.CGQ.every(x => x === 0));
 });
 
 test('formato desconhecido ou pacote incompleto: recusa em vez de desenhar errado', () => {
@@ -113,7 +125,8 @@ test('a credencial do HUB só é lida e a cópia guardada é só a cifrada (cach
   assert.deepStrictEqual(apagados, ['CACHE_DADOS']);
   assert.ok(b2c.includes("const CACHE_DADOS = 'co-nexus-b2c-dados'"));
   const gravados = [...b2c.matchAll(/localStorage\.setItem\('([^']+)'/g)].map(m => m[1]);
-  assert.deepStrictEqual(gravados, ['sn-estado']);                              // só a página em que a pessoa estava (Painel, MagicTool ou Fluxos)
+  assert.deepStrictEqual(gravados, []);                                          // o modelo 1.3.1+ não lembra nada: abre sempre no Painel, por mês
+  assert.ok(b2c.includes("localStorage.removeItem('sn-estado')"));                // e apaga o que as versões anteriores guardaram
 });
 
 test('o endereço dos dados vem do config.js e é só https', () => {

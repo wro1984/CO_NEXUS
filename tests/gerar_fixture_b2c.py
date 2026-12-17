@@ -53,6 +53,7 @@ def linhas_do_dia(d):
                             FUNCIONALIDADE=fu[0], FUNCIONALIDADE_MAGIC=fu[1], TIPO_OS=rnd.choice(OS), TIPO=rnd.choice(TIPOS),
                             CATEGORIA="Categoria", CATEGORIA_DETALHE=fl[2], REDE=rnd.choice(REDES), RESOLUCAO=rnd.choice(["Resolvido", "Rechamou"]),
                             CO=rnd.choice(COS), QTD_ATENDIMENTOS=max(1, int(rnd.randint(3, 40) * fator))))
+            out[-1]["CG"] = rnd.randint(0, out[-1]["QTD_ATENDIMENTOS"] // 4)          # acionaram o Centro de Gerência (inventado)
     return out
 
 
@@ -77,13 +78,17 @@ for m in range(6, 13):
         ls = {}
         for d in do_mes:
             for l in por_dia[d]:
-                ls.setdefault(chave(l), dict(l, QTD_ATENDIMENTOS=0))["QTD_ATENDIMENTOS"] += l["QTD_ATENDIMENTOS"]
+                x = ls.setdefault(chave(l), dict(l, QTD_ATENDIMENTOS=0, CG=0))
+                x["QTD_ATENDIMENTOS"] += l["QTD_ATENDIMENTOS"]
+                x["CG"] += l["CG"]
     else:
         qd = (date(2026, m + 1, 1) - ini).days
         ls = {}
         for d in [REF - timedelta(days=i) for i in range(0, 20)]:
             for l in linhas_do_dia(d):
-                ls.setdefault(chave(l), dict(l, QTD_ATENDIMENTOS=0))["QTD_ATENDIMENTOS"] += l["QTD_ATENDIMENTOS"]
+                x = ls.setdefault(chave(l), dict(l, QTD_ATENDIMENTOS=0, CG=0))
+                x["QTD_ATENDIMENTOS"] += l["QTD_ATENDIMENTOS"]
+                x["CG"] += l["CG"]
     for l in ls.values():
         linhas.append(dict(l, PERIODO="MES", DATA=datetime(2026, m, 1), QUANTIDADE_DIAS=qd))
 
@@ -102,7 +107,8 @@ esperado = {"total_dias": soma("DATA"), "total_meses": soma("MES"), "ultimo_mes"
             "mes": {"total": sum(l["QTD_ATENDIMENTOS"] for l in mes_ult),
                     "devido": sum(l["QTD_ATENDIMENTOS"] for l in mes_ult if l["TIPO"] == "DEVIDO"),
                     "indevido": sum(l["QTD_ATENDIMENTOS"] for l in mes_ult if l["TIPO"] == "INDEVIDO"),
-                    "resolvido": sum(l["QTD_ATENDIMENTOS"] for l in mes_ult if l["RESOLUCAO"] == "Resolvido")},
+                    "resolvido": sum(l["QTD_ATENDIMENTOS"] for l in mes_ult if l["RESOLUCAO"] == "Resolvido"),
+                    "cg": sum(l["CG"] for l in mes_ult)},
             "linhas": len(linhas), "dias": len(dias)}
 
 salt = os.urandom(16)

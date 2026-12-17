@@ -43,6 +43,9 @@ novo_dados = r'''// ---------------- Dados do MAPI (pacote compacto, ver nexus_b
     for (const nome of CAMPOS) if (!C[nome]) return { erros: ['Faltam campos nos dados: ' + nome] };
     const Q = new Uint32Array(n);
     for (let i = 0, p = 0; i < n; i++) { let v = 0, s = 0, b; do { b = qb[p++]; v += (b & 127) * Math.pow(2, s); s += 7; } while (b & 128); Q[i] = v; }
+    // coluna opcional CG (acionaram o Centro de Gerência): sem ela o cartão do CG não aparece, como no modelo
+    const temCG = !!c.tem_cg, CGQ = new Uint32Array(n);
+    if (temCG) { const gb = bytesDe(c.cg); for (let i = 0, p = 0; i < n; i++) { let v = 0, s = 0, b; do { b = gb[p++]; v += (b & 127) * Math.pow(2, s); s += 7; } while (b & 128); CGQ[i] = v; } }
     const dias = c.dias.map(s => ({ tipo: 'DIA', ini: s, fim: s, dias: 1, parcial: false }));
     const meses = c.meses.map(([s, q]) => { const [y, m] = ymd(s); return { tipo: 'MES', ini: s, fim: iso(y, m, q), dias: q, parcial: q < diasNoMes(y, m) }; });
     const RT = new Uint8Array(n), RP = new Uint16Array(n);
@@ -52,7 +55,7 @@ novo_dados = r'''// ---------------- Dados do MAPI (pacote compacto, ver nexus_b
 
     ''' + miolo_txt.replace("\n    ", "\n    ").lstrip() + r'''
 
-    return { n, C, RT, RP, Q, TC, UC, RS, FLW, FD, FP, FS, V, dias, meses, ref: c.ref, avisos: (c.avisos || []).slice(), linhas: c.linhas, totMes: c.total_mes, formatoData: 'AAAA-MM-DD (já conferido pelo MAPI)' };
+    return { n, C, RT, RP, Q, CGQ, temCG, TC, UC, RS, FLW, FD, FP, FS, V, dias, meses, ref: c.ref, avisos: (c.avisos || []).slice(), linhas: c.linhas, totMes: c.total_mes, formatoData: 'AAAA-MM-DD (já conferido pelo MAPI)' };
   }
 '''
 

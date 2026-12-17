@@ -22,12 +22,12 @@ o Nexus de hoje (`app.js`, `nexus.js`). Trocam-se por **Hoje** / **D-1** no cabe
   addendum no fim). Não "melhore" o desenho aqui: mude no modelo e gere de novo (a conta de Dia/Semana/Mês, medianas e desvios é a dele).
 - **Dados:** Worker, pasta `nexus-b2c`, `dados.json` = `{app:"co-nexus-b2c", v:1, hub:{acessos}, dados:{iv, ct, z:"gzip"}}`. Cifra e HUB iguais aos do Nexus de hoje;
   `cripto.js` abre os dois (`abrir(pacote, cred, app)`) e descomprime o gzip. O conteúdo (formato `FORMATO = 1`, mudar junto com o `nexus_b2c.py` do MAPI) é
-  o do SELECT do modelo em colunas: `dic` (valores de cada campo), `cols` (um byte, ou dois com `w = 2`, por campo e linha, base64), `q` (varint), `runs`
+  o do SELECT do modelo em colunas: `dic` (valores de cada campo), `cols` (um byte, ou dois com `w = 2`, por campo e linha, base64), `q` (varint), `cg` + `tem_cg` (opcional: acionaram o Centro de Gerência, varint; sem a coluna no SELECT o cartão do CG não aparece), `runs`
   (tipo, índice do período, nº de linhas), `dias`, `meses`, `avisos`. `montar()` refaz as listas do `processar` do modelo; **a conferência dos dados é do MAPI**
   (as mesmas regras do modelo, testadas contra o JS dele em 172 mil linhas), o app só recusa formato desconhecido ou pacote incompleto.
 - **MAPI (`?mapi`):** pede `co-nexus:pronto` com `parte: 'suporte'` e só aceita `co-nexus:dados` com `parte === 'suporte'` da janela pai (o Nexus de hoje ignora essa parte).
   Dentro do quadro não há `popstate`/`pushState` (o histórico é do MAPI) nem service worker.
-- **Aparelho:** só a cópia CIFRADA do `dados.json` (cache `co-nexus-b2c-dados`) e a página em que a pessoa estava (`sn-estado`). Nenhum dado aberto.
+- **Aparelho:** só a cópia CIFRADA do `dados.json` (cache `co-nexus-b2c-dados`). Nenhum dado aberto, e a tela não lembra nada (o modelo 1.3.1+ abre sempre no Painel, por Mês; o que as versões antigas guardaram em `sn-estado` é apagado).
 - **Compartilhar imagem:** `html2canvas.min.js` (do modelo, MIT) só carrega quando alguém toca no botão; a CSP precisa de `img-src ... blob:` (a prévia é um blob).
 - **Sem script inline** (CSP `script-src 'self'`): o aviso "o app não iniciou" é o `partida.js`. O teste confere.
 - Atualiza ao voltar para o app depois de 30 min; os dados mudam no máximo 2 vezes por dia (não há contagem regressiva como no Hoje).

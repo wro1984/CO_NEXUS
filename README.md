@@ -32,6 +32,7 @@ Tabulador operacional (Nexus) no celular, aberto pelo **HUB** dos apps. Tem **du
 | 1.3.0 | Devido × indevido sai da Solução e vira a aba **Indevido** (sem o "Tudo \| Só indevido"); pop-up "Por que é indevido?" por solução (explicação, caminhos defeito → problema e Magic) e "O que é devido e indevido?" |
 | 1.3.1 | As abas **Indevido** e **Locais** só aparecem quando o MAPI manda os dados (hoje os dois estão desligados no MAPI, em discussão com o time) |
 | 1.4.0 | **Suporte B2C Nexus (D-1)** vira a 1ª página (`index.html`): Painel · MagicTool · Fluxos por Dia, Semana e Mês, filtros de CO, Rede, Produto e Tipo de OS, compartilhar a imagem. O Nexus de hoje passa para `hoje.html` e as duas páginas se trocam por **Hoje** / **D-1** no cabeçalho. O Nexus de hoje troca as abas do topo pela **barra inferior** do modelo |
+| 1.4.1 | Suporte B2C acompanha o modelo 1.3.3: cartão **Acionamento Centro de Gerência** no Painel (coluna CG do SELECT), a quantidade do próprio indicador embaixo das barras e abre sempre no Painel, por Mês |
 
 ## Como funciona
 
