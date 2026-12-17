@@ -1,6 +1,11 @@
 # CO Nexus
 
-Tabulador operacional (Nexus) no celular, aberto pelo **HUB** dos apps.
+Tabulador operacional (Nexus) no celular, aberto pelo **HUB** dos apps. Tem **duas páginas**, trocadas no cabeçalho:
+
+- **Suporte B2C (D-1)** (`index.html`, a 1ª página, com o `b2c.js`): o painel **Suporte B2C Nexus** por **Dia, Semana e Mês** (Painel, MagicTool e
+  Fluxos: acionamentos devido/indevido/improdutivo/indefinido, resolutividade, uso do MagicTool, desvios de fluxo). É o app do modelo
+  `vivo61991-tech/suporte-b2c_nexus`, com os dados do dia anterior que o MAPI coleta no IPTBM (consulta pesada, 2 vezes por dia, `nexus_b2c.py`).
+- **Hoje** (`hoje.html`, com o `app.js`): os números online do dia, a seguir.
 
 - **Visão geral**: volume operacional, total tabulado por rede, tipo de tabulação, CRM e pontos de atenção (MAX 3, Anatel, chamado aberto), com os mesmos números dos cards do painel.
 - **Solução**: solução aplicada por produto (Banda Larga, IPTV, Voz), um PON por produto. A **data** abre um calendário (só os dias com dados) para ver um dia fechado. Toque numa solução para ver o **comparativo**:
@@ -26,6 +31,7 @@ Tabulador operacional (Nexus) no celular, aberto pelo **HUB** dos apps.
 | 1.2.0 | Pesquisa por data na Solução (calendário com os dias disponíveis); devido × indevido (quadro e modo "Só indevido"); aba Locais (OLT, cidade, UF; hoje e última hora); "Visão geral" vira "Geral" |
 | 1.3.0 | Devido × indevido sai da Solução e vira a aba **Indevido** (sem o "Tudo \| Só indevido"); pop-up "Por que é indevido?" por solução (explicação, caminhos defeito → problema e Magic) e "O que é devido e indevido?" |
 | 1.3.1 | As abas **Indevido** e **Locais** só aparecem quando o MAPI manda os dados (hoje os dois estão desligados no MAPI, em discussão com o time) |
+| 1.4.0 | **Suporte B2C Nexus (D-1)** vira a 1ª página (`index.html`): Painel · MagicTool · Fluxos por Dia, Semana e Mês, filtros de CO, Rede, Produto e Tipo de OS, compartilhar a imagem. O Nexus de hoje passa para `hoje.html` e as duas páginas se trocam por **Hoje** / **D-1** no cabeçalho. O Nexus de hoje troca as abas do topo pela **barra inferior** do modelo |
 
 ## Como funciona
 
@@ -37,7 +43,8 @@ No MAPI, o mesmo app abre num quadro em **modo MAPI** (`?mapi`): recebe os dados
 
 ```
 npm test                      # node --test (lógica, cripto, versão, modo MAPI)
-python3 tests/gerar_fixture.py  # recria a fixture com as funções do MAPI (MAPI_DIR)
+MAPI_DIR=... python3 tests/gerar_fixture.py      # recria a fixture do Nexus de hoje com as funções do MAPI
+MAPI_DIR=... python3 tests/gerar_fixture_b2c.py  # recria a do Suporte B2C Nexus (nexus_b2c.py), pacote comprimido e cifrado
 ```
 
 Os dados da fixture e dos testes são **inventados** (o repositório é público).

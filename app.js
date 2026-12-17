@@ -11,7 +11,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.3.1';
+  const APP_VERSION = '1.4.0';
   const CHAVE_AUTO = 'co-nexus-auto';            // intervalo escolhido neste aparelho (segundos; 0 = manual)
   const CHAVE_GRUPO = 'co-nexus-grupo';          // produto aberto na área Solução
   const CHAVE_LOCAL = 'co-nexus-local';          // Locais: olt | cidade | estado
@@ -81,7 +81,7 @@
     if (!dados) esperaMapi = setTimeout(() => { if (!dados) telaAviso('🔌', 'O MAPI não respondeu', 'Volte e abra o app de novo pelo HUB de Apps do MAPI.', false); }, 30000);
   }
   function receberDoMapi(e) {
-    if (e.source !== window.parent || !e.data || e.data.tipo !== 'co-nexus:dados') return;
+    if (e.source !== window.parent || !e.data || e.data.tipo !== 'co-nexus:dados' || e.data.parte === 'suporte') return;
     clearTimeout(esperaMapi);
     const d = e.data.dados;
     if (e.data.erro || !d || d.v !== 1 || typeof d.geral !== 'object') {
@@ -625,6 +625,7 @@
   // ---------- início ----------
   function iniciar() {
     if (MODO_MAPI) { $('btHub').hidden = true; window.addEventListener('message', receberDoMapi); }
+    $('lkB2c').href = 'index.html' + location.search;          // a troca para o Suporte B2C mantém o ?mapi
     $('areas').addEventListener('click', ev => { const b = ev.target.closest('[data-area]'); if (b) { area = b.dataset.area; if (item) fecharItem(false); else desenhar(); window.scrollTo(0, 0); } });
     $('conteudo').addEventListener('click', aoTocar);
     $('conteudo').addEventListener('pointermove', ev => {

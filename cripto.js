@@ -11,20 +11,23 @@
  *
  * Este app não tem aviso no celular (sino): o MAPI não manda `push` nem `tk`.
  *
+ * Dois pacotes, o mesmo formato e a mesma chave do HUB: `co-nexus` (hoje, pasta `nexus`) e `co-nexus-b2c` (Suporte B2C Nexus, D-1, pasta
+ * `nexus-b2c`, nexus_b2c.py). O do Suporte B2C vai comprimido (`dados.z = "gzip"`, antes de cifrar): é aberto aqui mesmo.
+ *
  * A chave dos dados muda a cada publicação. Quem perde o app no perfil do HUB some de `hub.acessos` e deixa de abrir os
  * dados novos. Este app só LÊ a credencial do HUB: nunca apaga nem copia (sair de todos os apps é no HUB).
  */
 (function (root) {
   'use strict';
 
-  const VERSAO = '1.3.1';
+  const VERSAO = '1.4.0';
   const C = (root.crypto && root.crypto.subtle) ? root.crypto : null;
   const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
   const erro = (code, msg) => { const e = new Error(msg); e.code = code; return e; };
 
-  function conferePacote(p) {
-    if (!p || p.app !== 'co-nexus' || p.v !== 1 || !p.dados || typeof p.dados.iv !== 'string' || typeof p.dados.ct !== 'string')
+  function conferePacote(p, app) {
+    if (!p || p.app !== (app || 'co-nexus') || p.v !== 1 || !p.dados || typeof p.dados.iv !== 'string' || typeof p.dados.ct !== 'string')
       throw erro('formato', 'dados.json em formato desconhecido.');
   }
 
@@ -50,9 +53,9 @@
   });
 
   // abre os dados do tabulador: devolve o objeto JSON. Erros com `code`: sem_acesso, formato, corrompido.
-  async function abrir(pacote, cred) {
+  async function abrir(pacote, cred, app) {
     if (!C) throw erro('formato', 'Este navegador não tem criptografia (abra pelo endereço https do app).');
-    conferePacote(pacote);
+    conferePacote(pacote, app);
     const a = pacote.hub && pacote.hub.acessos && pacote.hub.acessos[cred.id];
     if (!a) throw erro('sem_acesso', 'Seu perfil no HUB não inclui o app Nexus. Fale com o administrador.');
     if (a.salt !== cred.salt) throw erro('sem_acesso', 'Sua chave do HUB foi trocada. Abra o HUB e entre de novo.');
@@ -63,6 +66,12 @@
     let bytes;
     try { bytes = await C.subtle.decrypt({ name: 'AES-GCM', iv: b64(pacote.dados.iv) }, k, b64(pacote.dados.ct)); }
     catch (e) { throw erro('corrompido', 'Os dados publicados estão corrompidos.'); }
+    if (pacote.dados.z === 'gzip') {
+      try {
+        if (typeof DecompressionStream === 'undefined') throw new Error('sem DecompressionStream');
+        bytes = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+      } catch (e) { throw erro('formato', 'Este navegador não descompacta os dados: atualize o navegador.'); }
+    } else if (pacote.dados.z) throw erro('formato', 'Compressão dos dados desconhecida.');
     try { return JSON.parse(new TextDecoder().decode(bytes)); }
     catch (e) { throw erro('corrompido', 'Os dados publicados estão em formato desconhecido.'); }
   }
